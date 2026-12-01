@@ -18,7 +18,8 @@
     "migration:run": "npm run typeorm -- migration:run",
     "migration:revert": "npm run typeorm -- migration:revert",
     "seed": "ts-node -r tsconfig-paths/register scripts/seed.ts",
-    "db:up": "docker compose up -d"
+    "db:up": "docker compose up -d",
+    "prepare": "node -e \"try{require('child_process').execSync('git config core.hooksPath .githooks',{stdio:'ignore'})}catch{}\""
   },
   "dependencies": {
     "@date-fns/tz": "^1.5.0",
