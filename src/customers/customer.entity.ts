@@ -18,4 +18,19 @@ export class Customer extends BaseEntity {
 
   @Column({ name: 'phone_e164' })
   phoneE164!: string;
+
+  /** Marca manual del club. Pisa el nivel calculado. Solo afecta reservas web. */
+  @Column({ type: 'varchar', nullable: true })
+  trustOverride!: 'trusted' | 'blocked' | null;
+
+  /** Los "no vino" anteriores a esta fecha no cuentan (el club lo desbloqueó o lo reseteó). */
+  @Column({ type: 'timestamptz', nullable: true })
+  strikesClearedAt!: Date | null;
+
+  /** Auditoría de la marca manual: quién y cuándo. */
+  @Column({ type: 'timestamptz', nullable: true })
+  trustUpdatedAt!: Date | null;
+
+  @Column({ type: 'uuid', nullable: true })
+  trustUpdatedByUserId!: string | null;
 }

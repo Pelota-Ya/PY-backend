@@ -3,10 +3,14 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ClubAccessGuard } from '@/auth/club-access.guard';
 import { CurrentUser } from '@/auth/decorators';
+import type { Booking } from '@/bookings/booking.entity';
+import { BookingOutcomesService } from '@/bookings/booking-outcomes.service';
 import { panelBookingView } from '@/bookings/booking.views';
 import { PanelBookingsService } from '@/bookings/panel-bookings.service';
-import { ClubsService } from '@/clubs/clubs.service';
+import type { Club } from '@/clubs/club.entity';
+import { ClubsService, webBookingSettingsOf } from '@/clubs/clubs.service';
 import { Court } from '@/courts/court.entity';
+import { CustomerTrustService } from '@/customers/customer-trust.service';
 import { User } from '@/users/user.entity';
 import { AgendaQueryDto, CreateManualBookingDto } from './panel.dto';
 
@@ -17,8 +21,17 @@ export class PanelController {
   constructor(
     private readonly clubs: ClubsService,
     private readonly bookings: PanelBookingsService,
+    private readonly outcomes: BookingOutcomesService,
+    private readonly trust: CustomerTrustService,
     @InjectRepository(Court) private readonly courts: Repository<Court>,
   ) {}
+
+  /** Vista del panel con el nivel actual de los clientes (faltazos, bloqueado). */
+  private async views(club: Club, bookings: Booking[]) {
+    const ids = bookings.map((b) => b.customerId).filter((id): id is string => !!id);
+    const trust = await this.trust.trustOfMany(club.id, ids, new Date());
+    return bookings.map((b) => panelBookingView(b, trust));
+  }
 
   @Get()
   async club(@Param('clubId', ParseUUIDPipe) clubId: string) {
@@ -30,6 +43,7 @@ export class PanelController {
       timezone: c.timezone,
       cancellationHours: c.cancellationHours,
       lifecycle: c.lifecycle,
+      webBookings: webBookingSettingsOf(c),
     };
   }
 
@@ -78,7 +92,7 @@ export class PanelController {
           free: s.available,
         })),
       })),
-      bookings: bookings.map(panelBookingView),
+      bookings: await this.views(club, bookings),
       /** Fechas de turnos fijos que no se pudieron agendar (chocan con otra reserva o un bloqueo). */
       recurringConflicts: conflicts.map((x) => ({
         id: x.id,
@@ -103,7 +117,7 @@ export class PanelController {
       startsAt: new Date(dto.startsAt),
       endsAt: new Date(dto.endsAt),
     });
-    return panelBookingView(b);
+    return (await this.views(club, [b]))[0];
   }
 
   @Post('bookings/:bookingId/cancel')
@@ -112,6 +126,36 @@ export class PanelController {
     @Param('bookingId', ParseUUIDPipe) bookingId: string,
   ) {
     const club = await this.clubs.getById(clubId);
-    return panelBookingView(await this.bookings.cancel(club, bookingId));
+    return (await this.views(club, [await this.bookings.cancel(club, bookingId)]))[0];
+  }
+
+  /** El jugador no se presentó: strike para su número. */
+  @Post('bookings/:bookingId/no-show')
+  async noShow(@Param('clubId', ParseUUIDPipe) clubId: string, @Param('bookingId', ParseUUIDPipe) bookingId: string) {
+    const club = await this.clubs.getById(clubId);
+    return (await this.views(club, [await this.outcomes.markNoShow(club, bookingId)]))[0];
+  }
+
+  /** Deshace un "no vino" marcado por error. */
+  @Post('bookings/:bookingId/attended')
+  async attended(@Param('clubId', ParseUUIDPipe) clubId: string, @Param('bookingId', ParseUUIDPipe) bookingId: string) {
+    const club = await this.clubs.getById(clubId);
+    return (await this.views(club, [await this.outcomes.markAttended(club, bookingId)]))[0];
+  }
+
+  @Post('bookings/:bookingId/approve')
+  async approve(
+    @Param('clubId', ParseUUIDPipe) clubId: string,
+    @Param('bookingId', ParseUUIDPipe) bookingId: string,
+    @CurrentUser() user: User,
+  ) {
+    const club = await this.clubs.getById(clubId);
+    return (await this.views(club, [await this.outcomes.approve(club, user.id, bookingId)]))[0];
+  }
+
+  @Post('bookings/:bookingId/reject')
+  async reject(@Param('clubId', ParseUUIDPipe) clubId: string, @Param('bookingId', ParseUUIDPipe) bookingId: string) {
+    const club = await this.clubs.getById(clubId);
+    return (await this.views(club, [await this.outcomes.reject(club, bookingId)]))[0];
   }
 }

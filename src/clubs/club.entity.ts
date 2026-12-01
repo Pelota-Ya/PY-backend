@@ -43,9 +43,29 @@ export class Club extends BaseEntity {
   @Column({ type: 'int', default: 30 })
   minLeadMinutes!: number;
 
-  /** Tope de reservas futuras activas por teléfono (anti-abuso). */
-  @Column({ type: 'int', default: 3 })
-  maxActiveBookingsPerPhone!: number;
+  /** Tope de reservas web activas de un número que nunca jugó en el club. */
+  @Column({ type: 'int', default: 2 })
+  maxActiveBookingsNew!: number;
+
+  /** Tope de reservas web activas de un número que ya jugó (sin "no vino" después). */
+  @Column({ type: 'int', default: 7 })
+  maxActiveBookingsKnown!: number;
+
+  /** Las reservas web de números nuevos quedan pendientes hasta que el club las aprueba. */
+  @Column({ type: 'boolean', default: false })
+  requireApprovalForNew!: boolean;
+
+  /** Alerta de ráfaga: cuántas reservas web de números nuevos… */
+  @Column({ type: 'int', default: 4 })
+  burstThreshold!: number;
+
+  /** …en cuántos minutos. */
+  @Column({ type: 'int', default: 30 })
+  burstWindowMinutes!: number;
+
+  /** El encargado dijo "Está todo bien": las reservas anteriores no cuentan para la alerta. */
+  @Column({ type: 'timestamptz', nullable: true })
+  burstAckAt!: Date | null;
 
   @Column({ type: 'varchar', default: 'onboarding' })
   lifecycle!: ClubLifecycle;

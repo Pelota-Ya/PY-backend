@@ -6,6 +6,22 @@ import { Club } from './club.entity';
 
 const SLUG_RE = /^[a-z0-9-]{3,60}$/;
 
+export interface WebBookingSettings {
+  maxActiveNew: number;
+  maxActiveKnown: number;
+  requireApprovalForNew: boolean;
+  burstThreshold: number;
+  burstWindowMinutes: number;
+}
+
+export const webBookingSettingsOf = (c: Club): WebBookingSettings => ({
+  maxActiveNew: c.maxActiveBookingsNew,
+  maxActiveKnown: c.maxActiveBookingsKnown,
+  requireApprovalForNew: c.requireApprovalForNew,
+  burstThreshold: c.burstThreshold,
+  burstWindowMinutes: c.burstWindowMinutes,
+});
+
 @Injectable()
 export class ClubsService {
   constructor(@InjectRepository(Club) private readonly clubs: Repository<Club>) {}
@@ -23,6 +39,28 @@ export class ClubsService {
       );
     }
     return club;
+  }
+
+  /** Ajustes del freno al acaparamiento. Solo el dueño (lo controla el guard de la ruta). */
+  async updateWebBookingSettings(id: string, s: WebBookingSettings): Promise<WebBookingSettings> {
+    if (s.maxActiveNew > s.maxActiveKnown) {
+      throw new ApiError(
+        HttpStatus.BAD_REQUEST,
+        'BAD_LIMITS',
+        'El tope para números nuevos no puede ser mayor que el de clientes conocidos.',
+      );
+    }
+    await this.clubs.update(
+      { id },
+      {
+        maxActiveBookingsNew: s.maxActiveNew,
+        maxActiveBookingsKnown: s.maxActiveKnown,
+        requireApprovalForNew: s.requireApprovalForNew,
+        burstThreshold: s.burstThreshold,
+        burstWindowMinutes: s.burstWindowMinutes,
+      },
+    );
+    return webBookingSettingsOf(await this.getById(id));
   }
 
   async getById(id: string): Promise<Club> {

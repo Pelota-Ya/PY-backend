@@ -4,12 +4,18 @@ import { Club } from '@/clubs/club.entity';
 import { Court } from '@/courts/court.entity';
 import { Customer } from '@/customers/customer.entity';
 
-export type BookingStatus = 'confirmed' | 'cancelled' | 'no_show' | 'completed';
+export type BookingStatus = 'confirmed' | 'pending_approval' | 'cancelled' | 'no_show' | 'completed';
 export type BookingKind = 'booking' | 'block';
 export type BookingSource = 'web' | 'manual' | 'recurring';
 
 /** Estados que ocupan la cancha (los mismos que usa la exclusion constraint). */
-export const ACTIVE_STATUSES: BookingStatus[] = ['confirmed'];
+export const ACTIVE_STATUSES: BookingStatus[] = ['confirmed', 'pending_approval'];
+
+/** Nivel de confianza del cliente al momento de reservar (foto: no cambia si después sube o baja). */
+export type CustomerTierSnapshot = 'new' | 'known' | 'trusted';
+
+/** Una reserva pendiente que el club no aprobó hasta estas horas antes del turno se cancela sola. */
+export const APPROVAL_DEADLINE_HOURS = 2;
 
 /**
  * Tabla central: reservas web, manuales, de turnos fijos y bloqueos.
@@ -80,4 +86,28 @@ export class Booking extends BaseEntity {
 
   @Column({ type: 'uuid', nullable: true })
   createdByUserId!: string | null;
+
+  /** Solo reservas web. Lo usan la marca "Nuevo" de la agenda y la alerta de ráfaga. */
+  @Column({ type: 'varchar', nullable: true })
+  customerTier!: CustomerTierSnapshot | null;
+
+  /**
+   * Nombre que escribió quien reservó por la web. El cliente se identifica por teléfono y su nombre guardado no se
+   * pisa desde la web: este es el que se muestra al jugador (nunca el guardado) y el panel avisa si no coinciden.
+   */
+  @Column({ type: 'varchar', nullable: true })
+  submittedName!: string | null;
+
+  /** Cuándo marcó el club "no vino" (el desbloqueo compara contra esto, no contra el horario del turno). */
+  @Column({ type: 'timestamptz', nullable: true })
+  noShowAt!: Date | null;
+
+  @Column({ type: 'varchar', nullable: true })
+  cancelReason!: 'approval_expired' | null;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  approvedAt!: Date | null;
+
+  @Column({ type: 'uuid', nullable: true })
+  approvedByUserId!: string | null;
 }
