@@ -43,17 +43,15 @@ describe('Turnos fijos, madrugada y agenda (Postgres)', () => {
       .getRepository(Club)
       .save({ name: 'Club Fijos', slug: SLUG, address: '-', city: '-', lifecycle: 'pilot' });
     court = await ds.getRepository(Court).save({ clubId: club.id, name: 'C1', sportCode: 'futbol5', slotMinutes: 60 });
-    await ds
-      .getRepository(PriceRule)
-      .save(
-        [0, 1, 2, 3, 4, 5, 6].map((d) => ({
-          courtId: court.id,
-          dayOfWeek: d,
-          startMinute: 18 * 60,
-          endMinute: 60,
-          price: 38000,
-        })),
-      );
+    await ds.getRepository(PriceRule).save(
+      [0, 1, 2, 3, 4, 5, 6].map((d) => ({
+        courtId: court.id,
+        dayOfWeek: d,
+        startMinute: 18 * 60,
+        endMinute: 60,
+        price: 38000,
+      })),
+    );
     const customer = await ds
       .getRepository(Customer)
       .save({ clubId: club.id, name: 'Juan', phoneE164: '+5491155551234' });

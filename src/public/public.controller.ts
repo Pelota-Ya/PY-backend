@@ -14,6 +14,9 @@ import { AvailabilityQueryDto, CreatePublicBookingDto } from './public.dto';
 
 const TOKEN_RE = /^[A-Za-z0-9_-]{40,60}$/;
 
+/** Reservas por minuto desde una misma conexión (lo usa también el test del límite). */
+export const BOOKINGS_PER_MINUTE = 5;
+
 /** Rutas del jugador sin cuenta. Nunca devuelven datos de otros jugadores (la grilla dice "ocupado", no quién). */
 @Public()
 @Throttle({ default: { limit: 60, ttl: 60_000 } })
@@ -86,7 +89,7 @@ export class PublicController {
     };
   }
 
-  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Throttle({ default: { limit: BOOKINGS_PER_MINUTE, ttl: 60_000 } })
   @Post('clubs/:slug/bookings')
   async book(@Param('slug') slug: string, @Body() dto: CreatePublicBookingDto, @Ip() ip: string) {
     const club = await this.clubs.findPublicBySlug(slug);

@@ -7,6 +7,9 @@ export class ApiError extends HttpException {
   }
 }
 
+/** Límite de intentos (throttler). */
+export const TOO_MANY_REQUESTS_MESSAGE = 'Hiciste muchos intentos seguidos. Esperá un minuto y probá de nuevo.';
+
 export const notFound = (message = 'No encontramos lo que buscabas.') =>
   new ApiError(HttpStatus.NOT_FOUND, 'NOT_FOUND', message);
 

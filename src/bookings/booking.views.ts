@@ -12,6 +12,8 @@ export function publicBookingView(b: Booking) {
     // El nombre que escribió quien reservó, NUNCA el guardado del cliente: con el teléfono de otro no se averigua su nombre.
     customerName: b.submittedName,
     cancelReason: b.cancelReason,
+    /** Quién la canceló: el jugador ve "Cancelaste" solo si fue él (si no, el club o el sistema). */
+    cancelledBy: b.cancelledBy,
     cancellableUntil: new Date(b.startsAt.getTime() - b.club.cancellationHours * 3600_000).toISOString(),
     /** Solo si está pendiente: si el club no la aprueba antes de esta hora, se cancela sola. */
     approvalExpiresAt:
