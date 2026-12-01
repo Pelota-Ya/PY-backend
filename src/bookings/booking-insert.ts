@@ -1,8 +1,8 @@
 import { HttpStatus } from '@nestjs/common';
-import type { DataSource, EntityManager } from 'typeorm';
+import { In, type DataSource, type EntityManager } from 'typeorm';
 import { ApiError, isPgError, PG } from '@/common/api-error';
 import { generateBookingCode } from '@/common/tokens';
-import { Booking } from './booking.entity';
+import { ACTIVE_STATUSES, Booking } from './booking.entity';
 
 export const slotTaken = () =>
   new ApiError(HttpStatus.CONFLICT, 'SLOT_TAKEN', 'Ese horario se acaba de ocupar. Elegí otro.');
@@ -12,22 +12,23 @@ export const slotTaken = () =>
  * no un SELECT previo: dos requests simultáneos → uno gana, el otro recibe SLOT_TAKEN.
  *
  * - Cada intento corre en su propia transacción (tras un error, una transacción de Postgres queda abortada).
- * - `guard` corre dentro de la misma transacción antes del INSERT (ej.: tope por teléfono con lock).
+ * - `guard` corre dentro de la misma transacción antes del INSERT (ej.: tope por teléfono con lock). Lo que devuelva
+ *   se suma a los datos de la reserva (ej.: status pendiente según el nivel de confianza del cliente).
  * - Reintenta solo si choca el código corto (muy improbable).
  */
 export async function insertBooking(
   ds: DataSource,
   data: Partial<Booking>,
   clubName: string,
-  guard?: (em: EntityManager) => Promise<void>,
+  guard?: (em: EntityManager) => Promise<Partial<Booking> | void>,
 ): Promise<Booking> {
   for (let attempt = 0; attempt < 3; attempt++) {
     const code = data.kind === 'block' ? null : generateBookingCode(clubName);
     try {
       return await ds.transaction(async (em) => {
-        if (guard) await guard(em);
+        const extra = guard ? await guard(em) : undefined;
         const repo = em.getRepository(Booking);
-        return repo.save(repo.create({ ...data, code }));
+        return repo.save(repo.create({ ...data, ...extra, code }));
       });
     } catch (e) {
       if (isPgError(e, PG.EXCLUSION_VIOLATION)) throw slotTaken();
@@ -39,8 +40,8 @@ export async function insertBooking(
   throw new Error('No se pudo generar un código de reserva único');
 }
 
-/** Cancela solo si sigue confirmada (dos cancelaciones simultáneas: la segunda no pisa a la primera). */
-export async function cancelIfConfirmed(
+/** Cancela solo si sigue activa: confirmada o pendiente (dos cancelaciones simultáneas: la segunda no pisa a la primera). */
+export async function cancelIfActive(
   ds: DataSource,
   id: string,
   by: 'customer' | 'club' | 'system',
@@ -48,6 +49,6 @@ export async function cancelIfConfirmed(
 ): Promise<void> {
   const r = await ds
     .getRepository(Booking)
-    .update({ id, status: 'confirmed' }, { status: 'cancelled', cancelledAt: now, cancelledBy: by });
+    .update({ id, status: In(ACTIVE_STATUSES) }, { status: 'cancelled', cancelledAt: now, cancelledBy: by });
   if (r.affected !== 1) throw new ApiError(HttpStatus.CONFLICT, 'NOT_ACTIVE', 'Esta reserva ya no está activa.');
 }

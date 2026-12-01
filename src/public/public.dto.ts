@@ -27,4 +27,10 @@ export class CreatePublicBookingDto {
   @IsString()
   @MaxLength(30)
   phone!: string;
+
+  /** Token del captcha invisible (Cloudflare Turnstile). Si falta, la API responde CAPTCHA_FAILED. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(2048)
+  turnstileToken?: string;
 }

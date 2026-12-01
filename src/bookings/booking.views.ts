@@ -1,4 +1,5 @@
-import type { Booking } from './booking.entity';
+import type { CustomerTrust } from '@/customers/customer-trust.service';
+import { APPROVAL_DEADLINE_HOURS, type Booking } from './booking.entity';
 
 /** Lo que ve el jugador de SU reserva. Nunca datos de otros jugadores. */
 export function publicBookingView(b: Booking) {
@@ -8,8 +9,15 @@ export function publicBookingView(b: Booking) {
     startsAt: b.startsAt.toISOString(),
     endsAt: b.endsAt.toISOString(),
     price: b.price,
-    customerName: b.customer?.name ?? null,
+    // El nombre que escribió quien reservó, NUNCA el guardado del cliente: con el teléfono de otro no se averigua su nombre.
+    customerName: b.submittedName,
+    cancelReason: b.cancelReason,
     cancellableUntil: new Date(b.startsAt.getTime() - b.club.cancellationHours * 3600_000).toISOString(),
+    /** Solo si está pendiente: si el club no la aprueba antes de esta hora, se cancela sola. */
+    approvalExpiresAt:
+      b.status === 'pending_approval'
+        ? new Date(b.startsAt.getTime() - APPROVAL_DEADLINE_HOURS * 3600_000).toISOString()
+        : null,
     court: { id: b.court.id, name: b.court.name, sportCode: b.court.sportCode },
     club: {
       name: b.club.name,
@@ -21,8 +29,12 @@ export function publicBookingView(b: Booking) {
   };
 }
 
-/** Lo que ve el encargado en la agenda. */
-export function panelBookingView(b: Booking) {
+/**
+ * Lo que ve el encargado en la agenda. `trust`: nivel ACTUAL de los clientes (faltazos, bloqueado…);
+ * `customerTier` es la foto de cuando reservó (marca "Nuevo").
+ */
+export function panelBookingView(b: Booking, trust?: Map<string, CustomerTrust>) {
+  const t = b.customerId ? trust?.get(b.customerId) : undefined;
   return {
     id: b.id,
     courtId: b.courtId,
@@ -35,6 +47,30 @@ export function panelBookingView(b: Booking) {
     price: b.price,
     blockReason: b.blockReason,
     recurringBookingId: b.recurringBookingId,
-    customer: b.customer ? { name: b.customer.name, phone: b.customer.phoneE164 } : null,
+    customerTier: b.customerTier,
+    approvedAt: b.approvedAt?.toISOString() ?? null,
+    cancelReason: b.cancelReason,
+    /** Nombre que escribió quien reservó por la web (null en manuales y turnos fijos). */
+    submittedName: b.submittedName,
+    /** Reservó con un nombre distinto al que el club tiene para ese teléfono: ¿es la misma persona? */
+    nameMismatch:
+      !!b.submittedName && !!b.customer && normalizeName(b.submittedName) !== normalizeName(b.customer.name),
+    customer: b.customer
+      ? {
+          id: b.customer.id,
+          name: b.customer.name,
+          phone: b.customer.phoneE164,
+          tier: t?.tier ?? null,
+          strikes: t?.strikes ?? null,
+        }
+      : null,
   };
 }
+
+const normalizeName = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();

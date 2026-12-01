@@ -6,10 +6,11 @@ import type { Club } from '@/clubs/club.entity';
 import { ApiError, notFound } from '@/common/api-error';
 import { generateManageToken, hashToken } from '@/common/tokens';
 import { Court } from '@/courts/court.entity';
-import { Customer } from '@/customers/customer.entity';
+import { activeLimitFor } from '@/customers/core/trust';
+import { CustomerTrustService, webBookingLimitReached } from '@/customers/customer-trust.service';
 import { CustomersService } from '@/customers/customers.service';
-import { ACTIVE_STATUSES, Booking } from './booking.entity';
-import { cancelIfConfirmed, insertBooking } from './booking-insert';
+import { ACTIVE_STATUSES, APPROVAL_DEADLINE_HOURS, Booking } from './booking.entity';
+import { cancelIfActive, insertBooking } from './booking-insert';
 
 /** El link de gestión deja de funcionar 7 días después del turno (no exponer datos para siempre). */
 const TOKEN_TTL_AFTER_END_MS = 7 * 24 * 3600_000;
@@ -29,6 +30,7 @@ export class PublicBookingsService {
     @InjectRepository(Court) private readonly courts: Repository<Court>,
     private readonly availability: AvailabilityService,
     private readonly customers: CustomersService,
+    private readonly trust: CustomerTrustService,
   ) {}
 
   async create(club: Club, input: CreatePublicBookingInput, now = new Date()) {
@@ -50,24 +52,30 @@ export class PublicBookingsService {
         price: slot.price,
         kind: 'booking',
         source: 'web',
-        status: 'confirmed',
+        submittedName: input.name.trim(),
         manageTokenHash: hash,
       },
       club.name,
-      // Tope por teléfono dentro de la transacción, con lock: dos POST simultáneos no lo pueden superar.
+      // Nivel de confianza y tope dentro de la transacción, con lock del cliente: dos POST simultáneos no lo superan.
       async (em) => {
-        await em.getRepository(Customer).findOne({ where: { id: customer.id }, lock: { mode: 'pessimistic_write' } });
-        const active = await em.getRepository(Booking).count({
-          where: { customerId: customer.id, status: In(ACTIVE_STATUSES), startsAt: MoreThan(now) },
-        });
-        if (active >= club.maxActiveBookingsPerPhone) {
-          // Sin el número exacto: no confirmar a un tercero cuántos turnos tiene ese teléfono.
-          throw new ApiError(
-            HttpStatus.UNPROCESSABLE_ENTITY,
-            'TOO_MANY_BOOKINGS',
-            'Ese celular ya tiene varios turnos reservados en este club. Para más, escribile al club.',
-          );
+        await this.trust.lock(em, club.id, customer.id);
+        const { tier } = await this.trust.trustOf(club.id, customer.id, now, em);
+        // Bloqueado o sobre el tope: misma respuesta (no revelar el estado de un número a un tercero).
+        if (tier === 'blocked') throw webBookingLimitReached();
+
+        const limit = activeLimitFor(tier, club);
+        if (limit !== null) {
+          // Solo reservas WEB: los turnos que carga el club (manuales, fijos) no consumen el tope.
+          const active = await em.getRepository(Booking).count({
+            where: { customerId: customer.id, source: 'web', status: In(ACTIVE_STATUSES), startsAt: MoreThan(now) },
+          });
+          if (active >= limit) throw webBookingLimitReached();
         }
+        // Un turno que empieza antes del plazo de aprobación no puede quedar pendiente (el job lo cancelaría enseguida):
+        // se confirma y cuenta para el tope como cualquier otra.
+        const approvalDeadline = slot.startsAt.getTime() - APPROVAL_DEADLINE_HOURS * 3600_000;
+        const pending = tier === 'new' && club.requireApprovalForNew && approvalDeadline > now.getTime();
+        return { status: pending ? 'pending_approval' : 'confirmed', customerTier: tier };
       },
     );
     return { manageToken: token, booking: await this.loadView(booking.id) };
@@ -85,17 +93,18 @@ export class PublicBookingsService {
 
   async cancelByToken(token: string, now = new Date()) {
     const b = await this.findByToken(token, now);
-    if (b.status !== 'confirmed')
+    if (!ACTIVE_STATUSES.includes(b.status))
       throw new ApiError(HttpStatus.CONFLICT, 'NOT_ACTIVE', 'Esta reserva ya no está activa.');
+    // La política de cancelación es para turnos confirmados: una pendiente se puede soltar siempre.
     const limit = new Date(b.startsAt.getTime() - b.club.cancellationHours * 3600_000);
-    if (now > limit) {
+    if (b.status === 'confirmed' && now > limit) {
       throw new ApiError(
         HttpStatus.UNPROCESSABLE_ENTITY,
         'TOO_LATE_TO_CANCEL',
         `Solo se puede cancelar online hasta ${b.club.cancellationHours} h antes. Escribile al club.`,
       );
     }
-    await cancelIfConfirmed(this.ds, b.id, 'customer', now);
+    await cancelIfActive(this.ds, b.id, 'customer', now);
     return this.loadView(b.id);
   }
 

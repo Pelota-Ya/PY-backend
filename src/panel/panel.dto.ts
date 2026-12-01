@@ -1,5 +1,9 @@
 import { Transform } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
+  IsBoolean,
   IsIn,
   IsInt,
   IsISO8601,
@@ -8,6 +12,7 @@ import {
   IsUUID,
   Length,
   Matches,
+  Max,
   MaxLength,
   Min,
   ValidateIf,
@@ -55,4 +60,42 @@ export class CreateManualBookingDto {
   @IsString()
   @Length(2, 80, { message: 'Contá el motivo del bloqueo.' })
   blockReason?: string;
+}
+
+export class CancelBatchDto {
+  @IsArray()
+  @ArrayMinSize(1, { message: 'Elegí al menos una reserva.' })
+  @ArrayMaxSize(50, { message: 'Se pueden cancelar hasta 50 reservas por vez.' })
+  @IsUUID('4', { each: true, message: 'Reserva inválida.' })
+  bookingIds!: string[];
+}
+
+export class TrustActionDto {
+  @IsIn(['trust', 'block', 'reset'], { message: 'Acción inválida.' })
+  action!: 'trust' | 'block' | 'reset';
+}
+
+export class WebBookingSettingsDto {
+  @IsInt()
+  @Min(1, { message: 'El tope para números nuevos tiene que ser al menos 1.' })
+  @Max(20, { message: 'El tope para números nuevos puede ser hasta 20.' })
+  maxActiveNew!: number;
+
+  @IsInt()
+  @Min(1, { message: 'El tope para clientes conocidos tiene que ser al menos 1.' })
+  @Max(50, { message: 'El tope para clientes conocidos puede ser hasta 50.' })
+  maxActiveKnown!: number;
+
+  @IsBoolean()
+  requireApprovalForNew!: boolean;
+
+  @IsInt()
+  @Min(2, { message: 'La alerta necesita al menos 2 reservas.' })
+  @Max(50)
+  burstThreshold!: number;
+
+  @IsInt()
+  @Min(5, { message: 'La ventana de la alerta es de 5 a 240 minutos.' })
+  @Max(240, { message: 'La ventana de la alerta es de 5 a 240 minutos.' })
+  burstWindowMinutes!: number;
 }

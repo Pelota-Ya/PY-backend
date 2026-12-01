@@ -18,9 +18,9 @@ Lo mantiene la skill `/contrato-api`. Los tipos de `cancha-ya-frontend/lib/types
 |---|---|---|
 | GET | `/public/clubs/:slug` | `{ name, slug, address, city, phone, timezone, cancellationHours, bookingWindowDays, today, sports[{code,name}], courts[{id,name,description,sportCode,slotMinutes,priceFrom,priceTo}] }` |
 | GET | `/public/clubs/:slug/availability?date=YYYY-MM-DD&sport=futbol5` | `{ date, timezone, courts[{ id, name, sportCode, slotMinutes, slots[{startsAt,endsAt,price,available}] }] }`. Nunca dice quién reservó. |
-| POST | `/public/clubs/:slug/bookings` | Body `{ courtId, startsAt (ISO con zona), name, phone }` → `{ manageToken, code, status, startsAt, endsAt, price, customerName, cancellableUntil, court{id,name,sportCode}, club{name,slug,address,phone,timezone} }`. Límite: 5 por minuto. |
+| POST | `/public/clubs/:slug/bookings` | Body `{ courtId, startsAt (ISO con zona), name, phone, turnstileToken }` → `{ manageToken, code, status: 'confirmed'|'pending_approval', startsAt, endsAt, price, customerName, cancellableUntil, approvalExpiresAt, cancelReason: 'approval_expired'|null, court{id,name,sportCode}, club{name,slug,address,phone,timezone} }`. Límite: 5 por minuto. `turnstileToken` = token del captcha invisible de Cloudflare Turnstile. `approvalExpiresAt` solo viene con `pending_approval`: si el club no la aprueba antes de esa hora, se cancela sola (`cancelReason: 'approval_expired'`). Un turno que empieza en menos de 2 h nunca queda pendiente. `customerName` es el nombre que escribió quien reservó, nunca el que el club tiene guardado para ese teléfono. |
 | GET | `/public/bookings/:token` | La misma forma, sin `manageToken`. El link vence 7 días después del turno (404). |
-| POST | `/public/bookings/:token/cancel` | La misma forma con `status: 'cancelled'`. |
+| POST | `/public/bookings/:token/cancel` | La misma forma con `status: 'cancelled'`. Una reserva pendiente se puede cancelar siempre (la política de cancelación es para confirmadas). |
 
 **Códigos de error del flujo de reserva:**
 - `SLOT_TAKEN` (409): otro equipo ganó el horario. El cliente refresca la grilla.
@@ -28,7 +28,8 @@ Lo mantiene la skill `/contrato-api`. Los tipos de `cancha-ya-frontend/lib/types
 - `TOO_SOON` (422): el turno empieza antes de la anticipación mínima del club.
 - `OUT_OF_WINDOW` (422): fuera de los días habilitados para reservar.
 - `BAD_PHONE` (400): el teléfono no es un número argentino válido.
-- `TOO_MANY_BOOKINGS` (422): el teléfono superó el máximo de reservas futuras.
+- `CAPTCHA_FAILED` (400): falta el token de Turnstile o Cloudflare lo rechazó. El cliente regenera el captcha y reintenta.
+- `TOO_MANY_BOOKINGS` (422): el número no puede reservar más por la web. Cubre dos casos con **la misma respuesta**, para no revelarle a un tercero el estado de un número: superó el tope de reservas web activas de su nivel (nuevo 2, conocido 7, de confianza sin tope; cada club lo configura), o el club lo bloqueó (a mano o por 2 "no vino" en 90 días). Los turnos que carga el club no cuentan para el tope.
 - `TOO_LATE_TO_CANCEL` (422): ya pasó el plazo para cancelar online.
 - `NOT_ACTIVE` (409): la reserva ya estaba cancelada.
 - `CLUB_SUSPENDED` (410): el club no está tomando reservas online.
@@ -48,18 +49,34 @@ Para todas estas rutas el usuario tiene que ser miembro del club. Si no lo es, l
 
 | Método | Ruta | Notas |
 |---|---|---|
-| GET | `/clubs/:clubId` | `{ id, name, slug, timezone, cancellationHours, lifecycle }` |
+| GET | `/clubs/:clubId` | `{ id, name, slug, timezone, cancellationHours, lifecycle, webBookings: WebBookingSettings }` |
 | GET | `/clubs/:clubId/courts` | `[{ id, name, description, sportCode, slotMinutes, active, priceRules[{id,dayOfWeek,startMinute,endMinute,price}] }]` |
 | GET | `/clubs/:clubId/agenda?date=YYYY-MM-DD` | `{ date, timezone, courts[{ id, name, sportCode, slotMinutes, slots[{startsAt,endsAt,price,free}] }], bookings[PanelBooking], recurringConflicts[{id,recurringBookingId,courtId,startsAt,label,customerName}] }`. Es la jornada del club. |
 | POST | `/clubs/:clubId/bookings` | Body `{ kind: 'booking'\|'block', courtId, startsAt, endsAt, customerName?, customerPhone?, price?, blockReason? }`. Duración en múltiplos de 15 min. Sin `price`, toma el de la franja. Puede devolver `SLOT_TAKEN`. |
-| POST | `/clubs/:clubId/bookings/:bookingId/cancel` | → `PanelBooking` cancelada. |
+| POST | `/clubs/:clubId/bookings/:bookingId/cancel` | → `PanelBooking` cancelada. También cancela una pendiente. |
+| POST | `/clubs/:clubId/bookings/:bookingId/no-show` | "No vino" → `PanelBooking` con `status: 'no_show'`. Solo si el turno ya empezó (`NOT_STARTED`) y tiene hasta 7 días (`TOO_OLD`). Suma un strike al número. |
+| POST | `/clubs/:clubId/bookings/:bookingId/attended` | Deshace un "no vino" → `completed` (no vuelve a ocupar la cancha). |
+| POST | `/clubs/:clubId/bookings/:bookingId/approve` | Aprueba una pendiente → `confirmed`. Si ya no estaba pendiente o el turno ya empezó: `NOT_ACTIVE` (409). |
+| POST | `/clubs/:clubId/bookings/:bookingId/reject` | Rechaza una pendiente → `cancelled`. El horario se libera. |
+| POST | `/clubs/:clubId/bookings/cancel-batch` | Body `{ bookingIds: uuid[] (1 a 50) }` → `{ cancelled }`. Cancela solo reservas **web**, activas y **futuras** del club; ignora el resto (otros clubes, turnos ya empezados, manuales y fijos). No aplica la política de cancelación. |
+| GET | `/clubs/:clubId/alerts` | `{ burst: { count, since, bookings[PanelBooking] } | null, pendingApprovals }`. `burst` aparece si entraron `burstThreshold` reservas web de números nuevos en `burstWindowMinutes` (y después del último "Está todo bien"). |
+| POST | `/clubs/:clubId/alerts/burst/ack` | "Está todo bien": 204. Las reservas hasta ahora dejan de contar para la alerta. |
+| PATCH | `/clubs/:clubId/customers/:customerId/trust` | Body `{ action: 'trust'|'block'|'reset' }` → `{ tier, strikes }`. `block` lo puede hacer cualquier encargado; `trust` y `reset` **solo el dueño** (`FORBIDDEN` 403). `reset` desbloquea o quita la confianza y deja sin efecto los "no vino" marcados hasta ahora. Queda registrado quién y cuándo. |
+| PATCH | `/clubs/:clubId/settings/web-bookings` | **Solo dueño.** Body `WebBookingSettings` → `WebBookingSettings`. `BAD_LIMITS` (400) si el tope de nuevos supera al de conocidos. |
 
-`PanelBooking = { id, courtId, startsAt, endsAt, status, kind, source: 'web'|'manual'|'recurring', code, price, blockReason, recurringBookingId, customer: { name, phone } | null }`
+`PanelBooking = { id, courtId, startsAt, endsAt, status: 'confirmed'|'pending_approval'|'cancelled'|'no_show'|'completed', kind, source: 'web'|'manual'|'recurring', code, price, blockReason, recurringBookingId, customerTier: 'new'|'known'|'trusted'|null, approvedAt, cancelReason, submittedName, nameMismatch: boolean, customer: { id, name, phone, tier: 'new'|'known'|'trusted'|'blocked'|null, strikes: number|null } | null }`
+
+- `customerTier`: nivel del cliente **cuando reservó** (solo reservas web). Lo usa la marca "Nuevo".
+- `submittedName`: nombre que escribió quien reservó por la web. `nameMismatch: true` si no coincide con el que el club tiene para ese teléfono (posible reserva con el número de otro: ojo antes de marcar "no vino").
+- Un turno web jugado cuenta para pasar a "conocido" recién 7 días después (plazo para marcar "no vino"); los que carga el club cuentan en el momento.
+- `customer.tier` y `customer.strikes`: nivel y "no vino" vigentes **hoy**. Vienen en la agenda y en las respuestas de las acciones; en `alerts.burst.bookings` vienen en `null`.
+- Los turnos `confirmed` pasan solos a `completed` cuando terminan (job cada 15 min). Las `pending_approval` que el club no aprobó se cancelan solas 2 h antes del turno.
+
+`WebBookingSettings = { maxActiveNew (1 a 20), maxActiveKnown (1 a 50), requireApprovalForNew: boolean, burstThreshold (2 a 50), burstWindowMinutes (5 a 240) }`
 
 ## Pendiente (siguiente etapa del MVP)
 
 **Seguridad, señalado en la revisión del 2026-11-30:**
-- Freno al acaparamiento de turnos: captcha (Turnstile) y tope por club y por hora en las reservas web.
 - Revocar la sesión al hacer logout (`session_version`) y bloqueo por cuenta en el login.
 - Guardar el nombre ingresado en cada reserva (snapshot), así un tercero no puede atribuirle turnos a otro jugador con su teléfono.
 - Verificar el teléfono (OTP o WhatsApp).

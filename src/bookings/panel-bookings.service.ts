@@ -9,7 +9,7 @@ import { Court } from '@/courts/court.entity';
 import { CustomersService } from '@/customers/customers.service';
 import { RecurringConflict } from '@/recurring-bookings/recurring-conflict.entity';
 import { Booking } from './booking.entity';
-import { cancelIfConfirmed, insertBooking } from './booking-insert';
+import { cancelIfActive, insertBooking } from './booking-insert';
 
 export interface ManualBookingInput {
   kind: 'booking' | 'block';
@@ -104,7 +104,7 @@ export class PanelBookingsService {
   async cancel(club: Club, bookingId: string, now = new Date()) {
     const b = await this.bookings.findOneBy({ id: bookingId, clubId: club.id });
     if (!b) throw notFound('No encontramos esa reserva.');
-    await cancelIfConfirmed(this.ds, b.id, 'club', now);
+    await cancelIfActive(this.ds, b.id, 'club', now);
     return this.bookings.findOneOrFail({ where: { id: b.id }, relations: { customer: true } });
   }
 }
