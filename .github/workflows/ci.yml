@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: Typecheck, tests and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      # Same image as docker-compose.yml. The overlap exclusion constraint (btree_gist) can only be tested against real Postgres.
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: canchaya
+          POSTGRES_PASSWORD: canchaya_ci
+          POSTGRES_DB: canchaya
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U canchaya -d canchaya"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgres://canchaya:canchaya_ci@localhost:5432/canchaya
+      CORS_ORIGINS: http://localhost:3000,http://localhost:3002
+      TRUST_PROXY_HOPS: 0
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      # Throwaway secret per run: no JWT secret is stored in the repo, not even for CI.
+      - name: Generate JWT secret
+        run: echo "JWT_SECRET=$(openssl rand -base64 48)" >> "$GITHUB_ENV"
+
+      - run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      - name: Run migrations
+        run: npm run migration:run
+
+      - name: Integration tests (Postgres)
+        run: npm run test:int
+
+      # Every migration must be reversible: revert them all, then apply them again.
+      - name: Check migrations are reversible
+        run: |
+          count=$(ls migrations/*.ts | wc -l)
+          for _ in $(seq "$count"); do npm run migration:revert; done
+          npm run migration:run
