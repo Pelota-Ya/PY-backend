@@ -1,0 +1,42 @@
+import { HttpStatus, Injectable } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { ApiError } from '@/common/api-error';
+import { normalizeArPhone } from '@/common/phone';
+import { Customer } from './customer.entity';
+
+export function normalizeOrFail(rawPhone: string): string {
+  const phoneE164 = normalizeArPhone(rawPhone);
+  if (!phoneE164) {
+    throw new ApiError(
+      HttpStatus.BAD_REQUEST,
+      'BAD_PHONE',
+      'Revisá el celular: tiene que ser un número argentino válido.',
+    );
+  }
+  return phoneE164;
+}
+
+@Injectable()
+export class CustomersService {
+  constructor(@InjectRepository(Customer) private readonly customers: Repository<Customer>) {}
+
+  /**
+   * Busca o crea el jugador por teléfono (identidad por club).
+   * - `overwriteName: true` solo desde el panel (el encargado conoce al cliente).
+   * - Desde la web pública NUNCA se pisa el nombre: cualquiera podría escribir el teléfono de otro.
+   */
+  async upsertByPhone(
+    clubId: string,
+    name: string,
+    rawPhone: string,
+    opts: { overwriteName: boolean },
+  ): Promise<Customer> {
+    const phoneE164 = normalizeOrFail(rawPhone);
+    const insert = this.customers.createQueryBuilder().insert().values({ clubId, name: name.trim(), phoneE164 });
+    if (opts.overwriteName) insert.orUpdate(['name', 'updated_at'], ['club_id', 'phone_e164']);
+    else insert.orIgnore();
+    await insert.execute();
+    return this.customers.findOneByOrFail({ clubId, phoneE164 });
+  }
+}

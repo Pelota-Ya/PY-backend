@@ -1,0 +1,115 @@
+import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
+import { Cron } from '@nestjs/schedule';
+import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
+import { DataSource, Repository } from 'typeorm';
+import { AvailabilityService } from '@/availability/availability.service';
+import { instantToLocalDate } from '@/availability/core/local-time';
+import { Booking } from '@/bookings/booking.entity';
+import { insertBooking } from '@/bookings/booking-insert';
+import { isPgError, PG } from '@/common/api-error';
+import { occurrencesBetween } from './occurrences';
+import { RecurringBooking } from './recurring-booking.entity';
+import { RecurringConflict } from './recurring-conflict.entity';
+
+export const MATERIALIZE_DAYS = 28;
+
+export interface MaterializeResult {
+  created: number;
+  alreadyExisted: number;
+  /** Ocurrencias que chocan con otra reserva o bloqueo: no se pisan, quedan en recurring_conflicts. */
+  conflicts: { recurringBookingId: string; date: string }[];
+  /** Reglas que fallaron por un error inesperado (las demás se procesan igual). */
+  failedRules: string[];
+}
+
+/** Crea las reservas reales de los turnos fijos para las próximas 4 semanas. Idempotente. */
+@Injectable()
+export class RecurringMaterializerService {
+  private readonly logger = new Logger(RecurringMaterializerService.name);
+
+  constructor(
+    @InjectDataSource() private readonly ds: DataSource,
+    @InjectRepository(RecurringBooking) private readonly rules: Repository<RecurringBooking>,
+    private readonly availability: AvailabilityService,
+  ) {}
+
+  @Cron('0 4 * * *', { timeZone: 'America/Argentina/Buenos_Aires' })
+  async nightly() {
+    try {
+      const r = await this.materialize();
+      this.logger.log(
+        `Turnos fijos: ${r.created} creados, ${r.alreadyExisted} ya estaban, ${r.conflicts.length} conflictos, ${r.failedRules.length} reglas con error`,
+      );
+    } catch (e) {
+      this.logger.error(`Falló la materialización de turnos fijos: ${e instanceof Error ? e.stack : String(e)}`);
+    }
+  }
+
+  async materialize(now = new Date(), opts: { clubId?: string } = {}): Promise<MaterializeResult> {
+    const result: MaterializeResult = { created: 0, alreadyExisted: 0, conflicts: [], failedRules: [] };
+    const rules = await this.rules.find({
+      where: { active: true, ...(opts.clubId ? { clubId: opts.clubId } : {}) },
+      relations: { club: true },
+    });
+    for (const rule of rules) {
+      // Un error en una regla no deja sin turnos fijos al resto de los clubes.
+      try {
+        await this.materializeRule(rule, now, result);
+      } catch (e) {
+        result.failedRules.push(rule.id);
+        this.logger.error(`Turno fijo ${rule.id}: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+    return result;
+  }
+
+  private async materializeRule(rule: RecurringBooking, now: Date, result: MaterializeResult) {
+    const tz = rule.club.timezone;
+    for (const occ of occurrencesBetween(rule, instantToLocalDate(now, tz), MATERIALIZE_DAYS, tz)) {
+      if (occ.startsAt <= now) continue;
+      // Existe en cualquier estado (incluida cancelada = el club salteó esa fecha): no se vuelve a crear.
+      const exists = await this.ds
+        .getRepository(Booking)
+        .exists({ where: { recurringBookingId: rule.id, startsAt: occ.startsAt } });
+      if (exists) {
+        result.alreadyExisted++;
+        continue;
+      }
+      const price = rule.price ?? (await this.availability.priceAt(rule.club, rule.courtId, occ.startsAt));
+      try {
+        await insertBooking(
+          this.ds,
+          {
+            clubId: rule.clubId,
+            courtId: rule.courtId,
+            customerId: rule.customerId,
+            startsAt: occ.startsAt,
+            endsAt: occ.endsAt,
+            price,
+            kind: 'booking',
+            source: 'recurring',
+            status: 'confirmed',
+            recurringBookingId: rule.id,
+          },
+          rule.club.name,
+        );
+        result.created++;
+      } catch (e) {
+        if (isPgError(e, PG.UNIQUE_VIOLATION)) {
+          result.alreadyExisted++;
+        } else if (e instanceof HttpException && e.getStatus() === HttpStatus.CONFLICT) {
+          result.conflicts.push({ recurringBookingId: rule.id, date: occ.date });
+          await this.ds
+            .getRepository(RecurringConflict)
+            .createQueryBuilder()
+            .insert()
+            .values({ clubId: rule.clubId, recurringBookingId: rule.id, startsAt: occ.startsAt })
+            .orIgnore()
+            .execute();
+        } else {
+          throw e;
+        }
+      }
+    }
+  }
+}

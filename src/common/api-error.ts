@@ -1,0 +1,21 @@
+import { HttpException, HttpStatus } from '@nestjs/common';
+
+/** Error de negocio con `code` estable (para la lógica de los clientes) y `message` en español (para mostrar). */
+export class ApiError extends HttpException {
+  constructor(status: HttpStatus, code: string, message: string) {
+    super({ statusCode: status, code, message }, status);
+  }
+}
+
+export const notFound = (message = 'No encontramos lo que buscabas.') =>
+  new ApiError(HttpStatus.NOT_FOUND, 'NOT_FOUND', message);
+
+/** Errores de Postgres que el dominio usa a propósito. */
+export const PG = {
+  EXCLUSION_VIOLATION: '23P01',
+  UNIQUE_VIOLATION: '23505',
+} as const;
+
+export function isPgError(e: unknown, code: string): boolean {
+  return typeof e === 'object' && e !== null && 'code' in e && (e as { code: unknown }).code === code;
+}

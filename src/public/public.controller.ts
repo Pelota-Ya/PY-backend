@@ -1,0 +1,112 @@
+import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { Public } from '@/auth/decorators';
+import { AvailabilityService } from '@/availability/availability.service';
+import { publicBookingView } from '@/bookings/booking.views';
+import { PublicBookingsService } from '@/bookings/public-bookings.service';
+import { ClubsService } from '@/clubs/clubs.service';
+import { notFound } from '@/common/api-error';
+import { Court } from '@/courts/court.entity';
+import { AvailabilityQueryDto, CreatePublicBookingDto } from './public.dto';
+
+const TOKEN_RE = /^[A-Za-z0-9_-]{40,60}$/;
+
+/** Rutas del jugador sin cuenta. Nunca devuelven datos de otros jugadores (la grilla dice "ocupado", no quién). */
+@Public()
+@Throttle({ default: { limit: 60, ttl: 60_000 } })
+@Controller('public')
+export class PublicController {
+  constructor(
+    private readonly clubs: ClubsService,
+    private readonly availability: AvailabilityService,
+    private readonly bookings: PublicBookingsService,
+    @InjectRepository(Court) private readonly courts: Repository<Court>,
+  ) {}
+
+  @Get('clubs/:slug')
+  async club(@Param('slug') slug: string) {
+    const club = await this.clubs.findPublicBySlug(slug);
+    const courts = await this.courts.find({
+      where: { clubId: club.id, active: true },
+      relations: { sport: true, priceRules: true },
+      order: { sortOrder: 'ASC', name: 'ASC' },
+    });
+    const sports = [...new Map(courts.map((c) => [c.sport.code, { code: c.sport.code, name: c.sport.name }])).values()];
+    return {
+      name: club.name,
+      slug: club.slug,
+      address: club.address,
+      city: club.city,
+      phone: club.phone,
+      timezone: club.timezone,
+      cancellationHours: club.cancellationHours,
+      bookingWindowDays: club.bookingWindowDays,
+      today: this.availability.today(club),
+      sports,
+      courts: courts.map((c) => {
+        const prices = c.priceRules.map((r) => r.price);
+        return {
+          id: c.id,
+          name: c.name,
+          description: c.description,
+          sportCode: c.sport.code,
+          slotMinutes: c.slotMinutes,
+          priceFrom: prices.length ? Math.min(...prices) : null,
+          priceTo: prices.length ? Math.max(...prices) : null,
+        };
+      }),
+    };
+  }
+
+  @Get('clubs/:slug/availability')
+  async dayAvailability(@Param('slug') slug: string, @Query() q: AvailabilityQueryDto) {
+    const club = await this.clubs.findPublicBySlug(slug);
+    this.availability.assertBookableDate(club, q.date);
+    // Vista del jugador: turnos que EMPIEZAN ese día calendario (incluye la madrugada de la franja anterior).
+    const days = await this.availability.calendarDay(club, q.date, { sport: q.sport });
+    return {
+      date: q.date,
+      timezone: club.timezone,
+      courts: days.map(({ court, slots }) => ({
+        id: court.id,
+        name: court.name,
+        sportCode: court.sportCode,
+        slotMinutes: court.slotMinutes,
+        slots: slots.map((s) => ({
+          startsAt: s.startsAt.toISOString(),
+          endsAt: s.endsAt.toISOString(),
+          price: s.price,
+          available: s.available,
+        })),
+      })),
+    };
+  }
+
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post('clubs/:slug/bookings')
+  async book(@Param('slug') slug: string, @Body() dto: CreatePublicBookingDto) {
+    const club = await this.clubs.findPublicBySlug(slug);
+    const { manageToken, booking } = await this.bookings.create(club, {
+      courtId: dto.courtId,
+      startsAt: new Date(dto.startsAt),
+      name: dto.name,
+      phone: dto.phone,
+    });
+    return { manageToken, ...publicBookingView(booking) };
+  }
+
+  @Get('bookings/:token')
+  async booking(@Param('token') token: string) {
+    if (!TOKEN_RE.test(token)) throw notFound('No encontramos esa reserva.');
+    return publicBookingView(await this.bookings.findByToken(token));
+  }
+
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post('bookings/:token/cancel')
+  async cancel(@Param('token') token: string) {
+    if (!TOKEN_RE.test(token)) throw notFound('No encontramos esa reserva.');
+    return publicBookingView(await this.bookings.cancelByToken(token));
+  }
+}

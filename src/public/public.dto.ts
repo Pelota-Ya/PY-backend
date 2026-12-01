@@ -1,0 +1,30 @@
+import { Transform } from 'class-transformer';
+import { IsISO8601, IsOptional, IsString, IsUUID, Length, Matches, MaxLength } from 'class-validator';
+
+export class AvailabilityQueryDto {
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'La fecha tiene que tener el formato AAAA-MM-DD.' })
+  date!: string;
+
+  @IsOptional()
+  @Matches(/^[a-z0-9]{2,20}$/, { message: 'Deporte inválido.' })
+  sport?: string;
+}
+
+export class CreatePublicBookingDto {
+  @IsUUID('4', { message: 'Cancha inválida.' })
+  courtId!: string;
+
+  /** Con offset o Z, ej. 2026-12-01T21:00:00-03:00. */
+  @IsISO8601({ strict: true }, { message: 'Horario inválido.' })
+  @Matches(/(Z|[+-]\d{2}:\d{2})$/, { message: 'El horario tiene que incluir la zona horaria.' })
+  startsAt!: string;
+
+  @IsString()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @Length(2, 60, { message: 'Ingresá tu nombre (entre 2 y 60 letras).' })
+  name!: string;
+
+  @IsString()
+  @MaxLength(30)
+  phone!: string;
+}

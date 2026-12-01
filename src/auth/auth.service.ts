@@ -1,0 +1,47 @@
+import { HttpStatus, Injectable } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
+import { InjectRepository } from '@nestjs/typeorm';
+import * as bcrypt from 'bcryptjs';
+import { Repository } from 'typeorm';
+import { ApiError } from '@/common/api-error';
+import { ClubMember } from '@/clubs/club-member.entity';
+import { User } from '@/users/user.entity';
+import type { SessionPayload } from './auth.types';
+
+export const BCRYPT_ROUNDS = 12;
+
+// Hash de una contraseña aleatoria: si el email no existe se compara igual contra este, así la respuesta
+// tarda lo mismo y no revela qué emails están registrados.
+const DUMMY_HASH = bcrypt.hashSync(Math.random().toString(36), BCRYPT_ROUNDS);
+
+@Injectable()
+export class AuthService {
+  constructor(
+    private readonly jwt: JwtService,
+    @InjectRepository(User) private readonly users: Repository<User>,
+    @InjectRepository(ClubMember) private readonly members: Repository<ClubMember>,
+  ) {}
+
+  /** Mismo mensaje si no existe o si la contraseña está mal (no revelar qué emails existen). */
+  async login(email: string, password: string): Promise<{ token: string; user: User }> {
+    const user = await this.users
+      .createQueryBuilder('u')
+      .addSelect('u.passwordHash')
+      .where('lower(u.email) = lower(:email) AND u.active = true', { email })
+      .getOne();
+    const ok = await bcrypt.compare(password, user?.passwordHash ?? DUMMY_HASH);
+    if (!user || !ok) throw new ApiError(HttpStatus.UNAUTHORIZED, 'BAD_CREDENTIALS', 'Email o contraseña incorrectos.');
+    const payload: SessionPayload = { sub: user.id };
+    return { token: await this.jwt.signAsync(payload), user };
+  }
+
+  async me(user: User) {
+    const memberships = await this.members.find({ where: { userId: user.id }, relations: { club: true } });
+    return {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      clubs: memberships.map((m) => ({ id: m.club.id, name: m.club.name, slug: m.club.slug, role: m.role })),
+    };
+  }
+}
