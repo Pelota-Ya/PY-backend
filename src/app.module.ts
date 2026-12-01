@@ -21,6 +21,7 @@ import { Court } from './courts/court.entity';
 import { PriceRule } from './courts/price-rule.entity';
 import { Sport } from './courts/sport.entity';
 import { Customer } from './customers/customer.entity';
+import { TOO_MANY_REQUESTS_MESSAGE } from './common/api-error';
 import { CustomerTrustService } from './customers/customer-trust.service';
 import { CustomersService } from './customers/customers.service';
 import { HealthController } from './health.controller';
@@ -49,7 +50,11 @@ const entities = [
   imports: [
     TypeOrmModule.forRootAsync({ useFactory: () => typeormOptions(env().DATABASE_URL) }),
     TypeOrmModule.forFeature(entities),
-    ThrottlerModule.forRoot([{ ttl: 60_000, limit: 120 }]),
+    ThrottlerModule.forRoot({
+      throttlers: [{ ttl: 60_000, limit: 120 }],
+      // Lo ve el jugador tal cual: en español y sin el nombre de la excepción.
+      errorMessage: TOO_MANY_REQUESTS_MESSAGE,
+    }),
     ScheduleModule.forRoot(),
     AuthModule,
   ],

@@ -322,6 +322,8 @@ describe('Freno al acaparamiento (Postgres)', () => {
       const startsAt = at('2026-12-06', 11);
       const r = await book(newPhone(), startsAt);
       expect((await outcomes.reject(club, r.booking.id, now)).status).toBe('cancelled');
+      // El jugador no ve "Cancelaste": ve que la canceló el club.
+      expect(publicBookingView(await publicBookings.findByToken(r.manageToken, now)).cancelledBy).toBe('club');
       await expect(book(newPhone(), startsAt)).resolves.toBeDefined();
     });
 
