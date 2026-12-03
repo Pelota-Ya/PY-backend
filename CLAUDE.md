@@ -63,6 +63,7 @@ Puertos del workspace: frontend 3000 · api 3001 · dashboard 3002 · admin 3003
 - Errores con `{ statusCode, code, message }` (message en español para mostrar).
 - Dinero en enteros (pesos, sin centavos).
 - Nunca `synchronize: true` fuera de tests. Toda migración tiene `down`.
+- **Entidad nueva → agregarla a `src/config/entities.ts`** (lo verifica `entities.spec.ts`). TypeORM recibe las clases, nunca un patrón `**/*.entity.ts`: con un patrón, en Windows con la carpeta abierta como `e:\…`, cada entidad se carga dos veces y falla con "Entity metadata for X#y was not found".
 - Variables de entorno validadas al arrancar; sin defaults para secretos.
 
 ## Skills de este repo
