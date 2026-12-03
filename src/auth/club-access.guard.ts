@@ -8,6 +8,9 @@ import { ClubMember, type ClubRole } from '@/clubs/club-member.entity';
 import type { AuthedRequest } from './auth.types';
 import { CLUB_ROLES } from './decorators';
 
+/** Cada cuánto se registra el uso del panel, para no escribir en la base en cada request. */
+const ACTIVITY_EVERY_MS = 10 * 60_000;
+
 /**
  * Para rutas /clubs/:clubId/**. Verifica que el usuario sea miembro del club y, si hay @ClubRoles, su rol.
  * Sin membresía → 404 (no revelar que el club existe).
@@ -31,6 +34,9 @@ export class ClubAccessGuard implements CanActivate {
     ]);
     if (roles?.length && !roles.includes(member.role)) {
       throw new ApiError(HttpStatus.FORBIDDEN, 'FORBIDDEN', 'Esta acción es solo para el dueño del club.');
+    }
+    if (!member.lastActiveAt || Date.now() - member.lastActiveAt.getTime() > ACTIVITY_EVERY_MS) {
+      await this.members.update({ id: member.id }, { lastActiveAt: new Date() });
     }
     req.clubMember = member;
     return true;

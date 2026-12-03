@@ -24,4 +24,8 @@ export class ClubMember extends BaseEntity {
 
   @Column({ type: 'varchar' })
   role!: ClubRole;
+
+  /** Último uso del panel. Se actualiza como máximo cada 10 minutos (ClubAccessGuard). */
+  @Column({ type: 'timestamptz', nullable: true })
+  lastActiveAt!: Date | null;
 }

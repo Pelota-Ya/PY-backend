@@ -67,6 +67,10 @@ export class Club extends BaseEntity {
   @Column({ type: 'timestamptz', nullable: true })
   burstAckAt!: Date | null;
 
+  /** Notas internas del equipo (visitas, acuerdos). Nunca salen por rutas públicas ni del panel. */
+  @Column({ type: 'text', nullable: true, select: false })
+  notes!: string | null;
+
   @Column({ type: 'varchar', default: 'onboarding' })
   lifecycle!: ClubLifecycle;
 }
