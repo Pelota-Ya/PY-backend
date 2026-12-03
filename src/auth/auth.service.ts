@@ -14,6 +14,10 @@ export const BCRYPT_ROUNDS = 12;
 // tarda lo mismo y no revela qué emails están registrados.
 const DUMMY_HASH = bcrypt.hashSync(Math.random().toString(36), BCRYPT_ROUNDS);
 
+/** Mismo mensaje si no existe o si la contraseña está mal (no revelar qué emails existen). */
+export const badCredentials = () =>
+  new ApiError(HttpStatus.UNAUTHORIZED, 'BAD_CREDENTIALS', 'Email o contraseña incorrectos.');
+
 @Injectable()
 export class AuthService {
   constructor(
@@ -22,15 +26,20 @@ export class AuthService {
     @InjectRepository(ClubMember) private readonly members: Repository<ClubMember>,
   ) {}
 
-  /** Mismo mensaje si no existe o si la contraseña está mal (no revelar qué emails existen). */
-  async login(email: string, password: string): Promise<{ token: string; user: User }> {
+  /** El usuario activo con ese email y contraseña, o null. Tarda lo mismo si el email no existe. */
+  async verifyCredentials(email: string, password: string): Promise<User | null> {
     const user = await this.users
       .createQueryBuilder('u')
       .addSelect('u.passwordHash')
       .where('lower(u.email) = lower(:email) AND u.active = true', { email })
       .getOne();
     const ok = await bcrypt.compare(password, user?.passwordHash ?? DUMMY_HASH);
-    if (!user || !ok) throw new ApiError(HttpStatus.UNAUTHORIZED, 'BAD_CREDENTIALS', 'Email o contraseña incorrectos.');
+    return user && ok ? user : null;
+  }
+
+  async login(email: string, password: string): Promise<{ token: string; user: User }> {
+    const user = await this.verifyCredentials(email, password);
+    if (!user) throw badCredentials();
     const payload: SessionPayload = { sub: user.id };
     return { token: await this.jwt.signAsync(payload), user };
   }

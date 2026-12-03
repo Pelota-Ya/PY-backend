@@ -12,6 +12,10 @@ export class User extends BaseEntity {
   @Column()
   name!: string;
 
+  /** Celular en E.164. Lo carga el equipo al dar de alta al dueño. */
+  @Column({ type: 'varchar', nullable: true })
+  phone!: string | null;
+
   @Column({ select: false })
   passwordHash!: string;
 

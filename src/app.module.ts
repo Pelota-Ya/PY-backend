@@ -3,6 +3,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { ScheduleModule } from '@nestjs/schedule';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { AdminModule } from './admin/admin.module';
 import { AuthModule } from './auth/auth.module';
 import { AvailabilityService } from './availability/availability.service';
 import { Booking } from './bookings/booking.entity';
@@ -57,6 +58,7 @@ const entities = [
     }),
     ScheduleModule.forRoot(),
     AuthModule,
+    AdminModule,
   ],
   controllers: [HealthController, PublicController, PanelController, WebSafetyController],
   providers: [

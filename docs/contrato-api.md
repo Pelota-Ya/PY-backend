@@ -74,6 +74,27 @@ Para todas estas rutas el usuario tiene que ser miembro del club. Si no lo es, l
 
 `WebBookingSettings = { maxActiveNew (1 a 20), maxActiveKnown (1 a 50), requireApprovalForNew: boolean, burstThreshold (2 a 50), burstWindowMinutes (5 a 240) }`
 
+## Admin (`/admin/**`, backoffice del equipo)
+
+Cookie propia `cy_admin_session` (httpOnly, 8 h). La sesión del panel no sirve acá, ni al revés. Leen todos los roles del equipo; **escribe solo `superadmin`** (403 `FORBIDDEN`). Toda escritura devuelve la ficha del club actualizada y queda en `admin_audit_log`.
+
+| Método | Ruta | Notas |
+|---|---|---|
+| POST | `/admin/auth/login` | `{ email, password }` → `{ id, name, email, platformRole }`. 5 por minuto. Un usuario de club recibe `BAD_CREDENTIALS`. |
+| POST | `/admin/auth/logout` | 204. |
+| GET | `/admin/auth/me` | Como el login. |
+| GET | `/admin/stats/overview` · `/admin/system/checks` | Inicio del admin. |
+| GET | `/admin/clubs?q&lifecycle&atRisk=true&page` | `{ items[ClubSummary], total, page, pageSize }`. |
+| GET | `/admin/clubs/:id` | Ficha: datos, `notes` (internas), `owners`, `courts` con su `schedule`, `onboarding`. |
+| POST | `/admin/clubs` | `{ id, name, slug, address, city, phone?, cancellationHours, notes?, owner?: Owner }`. `id` es un UUID que genera el formulario: repetir el alta con el mismo `id` no crea otro club. `SLUG_TAKEN` (409), `OWNER_PASSWORD` y `OWNER_EXISTS` (400). Queda en `onboarding`. |
+| PUT | `/admin/clubs/:id` | Los mismos datos, sin `id` ni `owner`, más `reason`. |
+| PATCH | `/admin/clubs/:id/lifecycle` | `{ lifecycle, reason }`. La baja es `churned`: no se borra nada. |
+| POST | `/admin/clubs/:id/owners` | `Owner = { name, email, phone?, password? }`. Si el email ya tiene usuario, va sin `password`: se lo suma y conserva la suya. |
+| POST | `/admin/clubs/:id/courts` | `{ id, name, description?, sportCode, slotMinutes, schedule[{ days, startMinute, endMinute, price }] }`. `SCHEDULE_OVERLAP`, `BAD_SCHEDULE` (400). |
+| PUT | `/admin/clubs/:id/courts/:courtId` | Lo mismo, sin `id`, más `active` y `reason`. Reemplaza los horarios. `COURT_HAS_BOOKINGS` (409) al desactivar con turnos por jugar o turnos fijos. |
+
+`days`: 0 = domingo. `endMinute` menor o igual que `startMinute` cruza la medianoche; 1440 = hasta las 00:00.
+
 ## Pendiente (siguiente etapa del MVP)
 
 **Seguridad, señalado en la revisión del 2026-11-30:**
@@ -91,4 +112,3 @@ Para todas estas rutas el usuario tiene que ser miembro del club. Si no lo es, l
 - ABM de turnos fijos con conflictos.
 - Equipo del club (invitar encargados).
 - Aviso al club cuando entra una reserva.
-- Rutas `/admin/**` para cancha-ya-admin.
