@@ -11,6 +11,21 @@ const DEFAULT_CODES: Record<number, string> = {
   429: 'TOO_MANY_REQUESTS',
 };
 
+/**
+ * Los errores de un objeto anidado llegan con la ruta adelante ("owner.Ingresá el nombre…", "schedule.1.Elegí…"):
+ * se saca, el mensaje ya dice de qué campo habla. Y se juntan sin doble punto.
+ */
+export function joinMessages(messages: unknown[]): string {
+  return messages
+    .map((m) =>
+      String(m)
+        .replace(/^(?:[a-zA-Z]\w*\.|\d+\.)+(?=[^\s.])/, '')
+        .replace(/\.$/, ''),
+    )
+    .join('. ')
+    .concat('.');
+}
+
 /** Toda respuesta de error tiene la forma { statusCode, code, message } (contrato de la API). */
 @Catch()
 export class ApiExceptionFilter implements ExceptionFilter {
@@ -23,7 +38,7 @@ export class ApiExceptionFilter implements ExceptionFilter {
       const body = exception.getResponse();
       const obj = typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : {};
       const rawMessage = obj.message ?? exception.message;
-      const message = Array.isArray(rawMessage) ? rawMessage.join('. ') : String(rawMessage);
+      const message = Array.isArray(rawMessage) ? joinMessages(rawMessage) : String(rawMessage);
       res.status(status).json({
         statusCode: status,
         code: typeof obj.code === 'string' ? obj.code : (DEFAULT_CODES[status] ?? 'ERROR'),

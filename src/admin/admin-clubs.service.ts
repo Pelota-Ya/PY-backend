@@ -105,7 +105,9 @@ export class AdminClubsService {
     return {
       name: o.name,
       email,
-      phone: o.phone ? normalizeOrFail(o.phone) : null,
+      phone: o.phone
+        ? normalizeOrFail(o.phone, 'OWNER_PHONE', 'Revisá el celular del dueño: tiene que ser un número argentino.')
+        : null,
       passwordHash: exists ? null : await bcrypt.hash(password!, BCRYPT_ROUNDS),
     };
   }
@@ -122,6 +124,9 @@ export class AdminClubsService {
       if (!o.passwordHash) throw conflict('OWNER_CHANGED', 'Ese usuario se acaba de borrar. Probá de nuevo.');
       user = await em.save(em.create(User, { ...o, passwordHash: o.passwordHash }));
     }
+    // Sumarlo dos veces no es un cambio: sin esto decía "Dueño agregado" y dejaba otra entrada en la auditoría.
+    if (await em.existsBy(ClubMember, { userId: user.id, clubId, role: 'owner' }))
+      throw conflict('OWNER_ALREADY_IN_CLUB', `${user.name} ya es dueño de este club.`);
     if (!user.phone && o.phone) await em.update(User, { id: user.id }, { phone: o.phone });
     await em.upsert(ClubMember, { userId: user.id, clubId, role: 'owner' }, ['userId', 'clubId']);
     await audit(em, actor, {
@@ -194,7 +199,9 @@ const clubFields = (d: ClubDataDto) => ({
   slug: d.slug,
   address: d.address,
   city: d.city,
-  phone: d.phone ? normalizeOrFail(d.phone) : null,
+  phone: d.phone
+    ? normalizeOrFail(d.phone, 'CLUB_PHONE', 'Revisá el WhatsApp del club: tiene que ser un número argentino.')
+    : null,
   cancellationHours: d.cancellationHours,
   notes: d.notes ?? null,
 });

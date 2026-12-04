@@ -15,6 +15,7 @@ import {
   Max,
   MaxLength,
   Min,
+  MinLength,
   ValidateNested,
 } from 'class-validator';
 import type { ClubLifecycle } from '@/clubs/club.entity';
@@ -31,7 +32,8 @@ const RESERVED_SLUGS = ['admin', 'api', 'ayuda', 'buscar', 'login', 'panel', 'pr
 export class ClubDataDto {
   @Trim()
   @IsString()
-  @Length(2, 80, { message: 'Ingresá el nombre del club.' })
+  @MinLength(2, { message: 'Ingresá el nombre del club.' })
+  @MaxLength(80, { message: 'El nombre del club puede tener hasta 80 letras.' })
   name!: string;
 
   @Trim()
@@ -42,18 +44,20 @@ export class ClubDataDto {
 
   @Trim()
   @IsString()
-  @Length(2, 120, { message: 'Ingresá la dirección.' })
+  @MinLength(2, { message: 'Ingresá la dirección.' })
+  @MaxLength(120, { message: 'La dirección puede tener hasta 120 letras.' })
   address!: string;
 
   @Trim()
   @IsString()
-  @Length(2, 80, { message: 'Ingresá la localidad.' })
+  @MinLength(2, { message: 'Ingresá la localidad.' })
+  @MaxLength(80, { message: 'La localidad puede tener hasta 80 letras.' })
   city!: string;
 
   @TrimToUndefined()
   @IsOptional()
   @IsString()
-  @MaxLength(30)
+  @MaxLength(30, { message: 'El teléfono puede tener hasta 30 caracteres.' })
   phone?: string;
 
   @IsInt({ message: 'Las horas para cancelar van sin decimales.' })
@@ -71,18 +75,19 @@ export class ClubDataDto {
 export class OwnerDto {
   @Trim()
   @IsString()
-  @Length(2, 80, { message: 'Ingresá el nombre del dueño.' })
+  @MinLength(2, { message: 'Ingresá el nombre del dueño.' })
+  @MaxLength(80, { message: 'El nombre del dueño puede tener hasta 80 letras.' })
   name!: string;
 
   @Trim()
   @IsEmail({}, { message: 'Ingresá un email válido.' })
-  @MaxLength(200)
+  @MaxLength(200, { message: 'El email puede tener hasta 200 letras.' })
   email!: string;
 
   @TrimToUndefined()
   @IsOptional()
   @IsString()
-  @MaxLength(30)
+  @MaxLength(30, { message: 'El teléfono puede tener hasta 30 caracteres.' })
   phone?: string;
 
   /** Obligatoria si el email no tiene usuario. Si ya existe, se conserva la que tenía. */
@@ -104,11 +109,13 @@ export class CreateClubDto extends ClubDataDto {
 }
 
 const REASON = { message: 'Contá el motivo del cambio.' };
+const REASON_MAX = { message: 'El motivo puede tener hasta 200 letras.' };
 
 export class UpdateClubDto extends ClubDataDto {
   @Trim()
   @IsString()
-  @Length(3, 200, REASON)
+  @MinLength(3, REASON)
+  @MaxLength(200, REASON_MAX)
   reason!: string;
 }
 
@@ -118,7 +125,8 @@ export class LifecycleDto {
 
   @Trim()
   @IsString()
-  @Length(3, 200, REASON)
+  @MinLength(3, REASON)
+  @MaxLength(200, REASON_MAX)
   reason!: string;
 }
 
@@ -142,21 +150,22 @@ export class ScheduleBlockDto {
   endMinute!: number;
 
   @IsInt({ message: 'El precio va en pesos, sin centavos.' })
-  @Min(0)
-  @Max(100_000_000)
+  @Min(0, { message: 'El precio no puede ser negativo.' })
+  @Max(100_000_000, { message: 'El precio puede ser hasta $100.000.000.' })
   price!: number;
 }
 
 export class CourtDto {
   @Trim()
   @IsString()
-  @Length(1, 60, { message: 'Ingresá el nombre de la cancha.' })
+  @MinLength(1, { message: 'Ingresá el nombre de la cancha.' })
+  @MaxLength(60, { message: 'El nombre de la cancha puede tener hasta 60 letras.' })
   name!: string;
 
   @TrimToUndefined()
   @IsOptional()
   @IsString()
-  @MaxLength(100)
+  @MaxLength(100, { message: 'La descripción puede tener hasta 100 letras.' })
   description?: string;
 
   @IsIn(['futbol5', 'futbol7', 'futbol11', 'padel', 'tenis', 'voley', 'handball', 'basquet', 'otro'], {
@@ -187,14 +196,15 @@ export class UpdateCourtDto extends CourtDto {
 
   @Trim()
   @IsString()
-  @Length(3, 200, REASON)
+  @MinLength(3, REASON)
+  @MaxLength(200, REASON_MAX)
   reason!: string;
 }
 
 export class ClubListDto {
   @IsOptional()
   @IsString()
-  @MaxLength(80)
+  @MaxLength(80, { message: 'La búsqueda puede tener hasta 80 letras.' })
   q?: string;
 
   @IsOptional()

@@ -5,15 +5,14 @@ import { ApiError } from '@/common/api-error';
 import { normalizeArPhone } from '@/common/phone';
 import { Customer } from './customer.entity';
 
-export function normalizeOrFail(rawPhone: string): string {
+/** `code` y `message` distintos cuando un formulario tiene más de un teléfono (club y dueño en el admin). */
+export function normalizeOrFail(
+  rawPhone: string,
+  code = 'BAD_PHONE',
+  message = 'Revisá el celular: tiene que ser un número argentino válido.',
+): string {
   const phoneE164 = normalizeArPhone(rawPhone);
-  if (!phoneE164) {
-    throw new ApiError(
-      HttpStatus.BAD_REQUEST,
-      'BAD_PHONE',
-      'Revisá el celular: tiene que ser un número argentino válido.',
-    );
-  }
+  if (!phoneE164) throw new ApiError(HttpStatus.BAD_REQUEST, code, message);
   return phoneE164;
 }
 
