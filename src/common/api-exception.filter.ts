@@ -26,7 +26,7 @@ export function joinMessages(messages: unknown[]): string {
     .concat('.');
 }
 
-/** Toda respuesta de error tiene la forma { statusCode, code, message } (contrato de la API). */
+/** Toda respuesta de error tiene la forma { statusCode, code, message, details? } (contrato de la API). */
 @Catch()
 export class ApiExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger(ApiExceptionFilter.name);
@@ -43,6 +43,7 @@ export class ApiExceptionFilter implements ExceptionFilter {
         statusCode: status,
         code: typeof obj.code === 'string' ? obj.code : (DEFAULT_CODES[status] ?? 'ERROR'),
         message,
+        ...(typeof obj.details === 'object' && obj.details !== null && { details: obj.details }),
       });
       return;
     }

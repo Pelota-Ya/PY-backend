@@ -126,7 +126,7 @@ export class AdminClubsService {
     }
     // Sumarlo dos veces no es un cambio: sin esto decía "Dueño agregado" y dejaba otra entrada en la auditoría.
     if (await em.existsBy(ClubMember, { userId: user.id, clubId, role: 'owner' }))
-      throw conflict('OWNER_ALREADY_IN_CLUB', `${user.name} ya es dueño de este club.`);
+      throw conflict('OWNER_ALREADY_IN_CLUB', 'Ese email ya es dueño de este club.');
     if (!user.phone && o.phone) await em.update(User, { id: user.id }, { phone: o.phone });
     await em.upsert(ClubMember, { userId: user.id, clubId, role: 'owner' }, ['userId', 'clubId']);
     await audit(em, actor, {

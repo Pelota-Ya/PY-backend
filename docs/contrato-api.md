@@ -7,7 +7,7 @@ Lo mantiene la skill `/contrato-api`. Los tipos de `cancha-ya-frontend/lib/types
 - Fechas: ISO 8601 en UTC (`2026-12-02T00:00:00.000Z`). El cliente las muestra en `timezone` del club.
 - Fechas de calendario: `YYYY-MM-DD` en hora del club.
 - Dinero: pesos enteros, sin centavos.
-- Errores: `{ statusCode, code, message }`. `message` está en español para mostrar; `code` es estable para lógica.
+- Errores: `{ statusCode, code, message, details? }`. `message` está en español para mostrar; `code` es estable para lógica; `details` (solo en algunos errores) trae datos para resolverlo.
 - Sesión del panel: cookie `cy_session` (httpOnly, 12 h). El cliente usa `credentials: 'include'`.
 - CSRF: todo POST/PATCH/DELETE que venga de un navegador tiene que traer un `Origin` incluido en `CORS_ORIGINS`. Si no, la API responde 403 `BAD_ORIGIN`.
 - **Día calendario y jornada.** En las rutas públicas un turno pertenece al día en que **empieza**: un 00:30 del sábado aparece el sábado. En la agenda del panel el día es la **jornada**: el viernes incluye la madrugada de la franja nocturna del viernes.
@@ -32,7 +32,7 @@ Lo mantiene la skill `/contrato-api`. Los tipos de `cancha-ya-frontend/lib/types
 - `TOO_MANY_BOOKINGS` (422): el número no puede reservar más por la web. Cubre dos casos con **la misma respuesta**, para no revelarle a un tercero el estado de un número: superó el tope de reservas web activas de su nivel (nuevo 2, conocido 7, de confianza sin tope; cada club lo configura), o el club lo bloqueó (a mano o por 2 "no vino" en 90 días). Los turnos que carga el club no cuentan para el tope.
 - `TOO_LATE_TO_CANCEL` (422): ya pasó el plazo para cancelar online.
 - `NOT_ACTIVE` (409): la reserva ya estaba cancelada.
-- `CLUB_SUSPENDED` (410): el club no está tomando reservas online. El `message` lleva el nombre del club y es para mostrarle al jugador tal cual (no es un link roto: no mostrar 404).
+- `CLUB_SUSPENDED` (410): el club no está tomando reservas online. El `message` lleva el nombre del club y es para mostrarle al jugador tal cual (no es un link roto: no mostrar 404). `details.phone` trae el WhatsApp del club (o `null`) para ofrecer escribirle.
 - `NOT_FOUND` (404).
 
 ## Auth (panel del club)

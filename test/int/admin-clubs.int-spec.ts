@@ -267,6 +267,25 @@ describe('Admin: clubes', () => {
       expect((await set('pilot')).body.lifecycle).toBe('pilot');
       expect((await http().get(`/public/clubs/${SLUGS[0]}`)).status).toBe(200);
     });
+
+    it('suspendido: el jugador ve que está pausado y el WhatsApp para reservar igual', async () => {
+      const set = (lifecycle: string) =>
+        http()
+          .patch(`/admin/clubs/${clubId}/lifecycle`)
+          .set('Cookie', cookies.boss)
+          .send({ lifecycle, reason: 'Prueba' });
+      await ds.getRepository(Club).update({ id: clubId }, { phone: '+5492926456789' });
+      await set('suspended');
+      const r = await http().get(`/public/clubs/${SLUGS[0]}`);
+      expect(r.status).toBe(410);
+      expect(r.body).toMatchObject({ code: 'CLUB_SUSPENDED', details: { phone: '+5492926456789' } });
+      expect(r.body.message).toContain('Escribiles por WhatsApp');
+      await ds.getRepository(Club).update({ id: clubId }, { phone: null });
+      const sinPhone = await http().get(`/public/clubs/${SLUGS[0]}`);
+      expect(sinPhone.body.details).toEqual({ phone: null });
+      expect(sinPhone.body.message).not.toContain('WhatsApp');
+      await set('pilot');
+    });
   });
 
   it('"en riesgo": un piloto con 7 días sin usar el panel, sí; con 6, no', async () => {
