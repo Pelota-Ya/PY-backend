@@ -318,6 +318,10 @@ describe('Freno al acaparamiento (Postgres)', () => {
       const approved = await outcomes.approve(club, approverId, a.booking.id, now);
       expect(approved.status).toBe('confirmed');
       expect(approved.approvedAt).not.toBeNull();
+      // El jugador se entera de que la confirmó el club.
+      expect(publicBookingView(await publicBookings.findByToken(a.manageToken, now)).approvedAt).toBe(
+        approved.approvedAt?.toISOString(),
+      );
 
       const startsAt = at('2026-12-06', 11);
       const r = await book(newPhone(), startsAt);
@@ -325,6 +329,17 @@ describe('Freno al acaparamiento (Postgres)', () => {
       // El jugador no ve "Cancelaste": ve que la canceló el club.
       expect(publicBookingView(await publicBookings.findByToken(r.manageToken, now)).cancelledBy).toBe('club');
       await expect(book(newPhone(), startsAt)).resolves.toBeDefined();
+    });
+
+    it('el aviso cuenta las pendientes y dice cuándo es la más próxima', async () => {
+      await book(newPhone(), at('2026-12-10', 20));
+      const pending = await ds.getRepository(Booking).find({
+        where: { clubId: club.id, status: 'pending_approval' },
+        order: { startsAt: 'ASC' },
+      });
+      const alerts = await burst.alerts(club, now);
+      expect(alerts.pendingApprovals).toBe(pending.length);
+      expect(alerts.nextPendingAt?.toISOString()).toBe(pending[0].startsAt.toISOString());
     });
 
     it('un turno que empieza en menos de 2 h no queda pendiente (se confirma)', async () => {

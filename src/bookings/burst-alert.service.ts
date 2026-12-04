@@ -28,7 +28,7 @@ export class BurstAlertService {
     const windowStart = new Date(now.getTime() - club.burstWindowMinutes * 60_000);
     const since = club.burstAckAt && club.burstAckAt > windowStart ? club.burstAckAt : windowStart;
 
-    const [recent, pendingApprovals] = await Promise.all([
+    const [recent, [nextPending, pendingApprovals]] = await Promise.all([
       this.bookings.find({
         where: {
           clubId: club.id,
@@ -40,14 +40,18 @@ export class BurstAlertService {
         relations: { customer: true },
         order: { createdAt: 'ASC' },
       }),
-      this.bookings.count({
+      // La más próxima va en el aviso: el encargado va directo al día en que tiene que aprobar.
+      this.bookings.findAndCount({
         where: { clubId: club.id, status: 'pending_approval', startsAt: MoreThanOrEqual(now) },
+        select: { id: true, startsAt: true },
+        order: { startsAt: 'ASC' },
+        take: 1,
       }),
     ]);
 
     const burst: BurstAlert | null =
       recent.length >= club.burstThreshold ? { count: recent.length, since, bookings: recent } : null;
-    return { burst, pendingApprovals };
+    return { burst, pendingApprovals, nextPendingAt: nextPending[0]?.startsAt ?? null };
   }
 
   /** "Está todo bien": las reservas hasta ahora dejan de contar para la alerta. */
