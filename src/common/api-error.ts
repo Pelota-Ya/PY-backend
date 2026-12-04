@@ -1,9 +1,12 @@
 import { HttpException, HttpStatus } from '@nestjs/common';
 
-/** Error de negocio con `code` estable (para la lógica de los clientes) y `message` en español (para mostrar). */
+/**
+ * Error de negocio con `code` estable (para la lógica de los clientes) y `message` en español (para mostrar).
+ * `details`: datos que el cliente necesita para resolver el error (por ejemplo, el WhatsApp de un club suspendido).
+ */
 export class ApiError extends HttpException {
-  constructor(status: HttpStatus, code: string, message: string) {
-    super({ statusCode: status, code, message }, status);
+  constructor(status: HttpStatus, code: string, message: string, details?: Record<string, unknown>) {
+    super({ statusCode: status, code, message, ...(details && { details }) }, status);
   }
 }
 

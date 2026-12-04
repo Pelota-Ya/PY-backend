@@ -60,7 +60,7 @@ Puertos del workspace: frontend 3000 · api 3001 · dashboard 3002 · admin 3003
 - **Multi-club:** toda ruta del panel lleva `:clubId` y pasa por `ClubAccessGuard` (verifica membresía). Ninguna query del panel sin `clubId`.
 - **Dos mundos de auth que no se mezclan:** rutas de club (`/clubs/:clubId/**`, `ClubAccessGuard`, roles `owner`/`staff`) y rutas de plataforma (`/admin/**`, `PlatformRoleGuard`, `users.platform_role` = `superadmin`/`support`/`sales`, 2FA obligatorio). Un encargado de club jamás llega a `/admin`; toda escritura en `/admin` queda en `admin_audit_log`.
 - **Rutas públicas** solo en `src/public/`, todas con `@Public()` y throttling. Nunca devuelven datos personales de terceros.
-- Errores con `{ statusCode, code, message }` (message en español para mostrar).
+- Errores con `{ statusCode, code, message, details? }` (message en español para mostrar; `details` solo cuando el cliente necesita datos para resolverlo).
 - Dinero en enteros (pesos, sin centavos).
 - Nunca `synchronize: true` fuera de tests. Toda migración tiene `down`.
 - **Entidad nueva → agregarla a `src/config/entities.ts`** (lo verifica `entities.spec.ts`). TypeORM recibe las clases, nunca un patrón `**/*.entity.ts`: con un patrón, en Windows con la carpeta abierta como `e:\…`, cada entidad se carga dos veces y falla con "Entity metadata for X#y was not found".

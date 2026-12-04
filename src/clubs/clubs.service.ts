@@ -35,7 +35,12 @@ export class ClubsService {
       throw new ApiError(
         HttpStatus.GONE,
         'CLUB_SUSPENDED',
-        'Este club no está tomando reservas online por ahora. Escribiles directo.',
+        // Con el nombre: la web lo muestra tal cual en vez de "No encontramos ese club" (que parece un link roto).
+        // Con el WhatsApp, el jugador tiene cómo reservar igual.
+        club.phone
+          ? `${club.name} no está tomando reservas online por ahora. Escribiles por WhatsApp para reservar.`
+          : `${club.name} no está tomando reservas online por ahora.`,
+        { phone: club.phone ?? null },
       );
     }
     return club;

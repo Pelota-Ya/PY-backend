@@ -180,6 +180,42 @@ describe('Admin: clubes', () => {
     });
   });
 
+  describe('mensajes y búsqueda del admin en el celular', () => {
+    const boss = (req: request.Test) => req.set('Cookie', cookies.boss);
+
+    it('un texto largo dice el tope, sin la ruta del campo adelante', async () => {
+      const long = await boss(http().post('/admin/clubs')).send(
+        fresh({ ...club, slug: SLUGS[1], name: 'x'.repeat(93) }),
+      );
+      expect(long.body.message).toBe('El nombre del club puede tener hasta 80 letras.');
+      const owner = { name: 'y'.repeat(90), email: 'z@test-admin-clubs.test', password: PASSWORD };
+      const nested = await boss(http().post('/admin/clubs')).send(fresh({ ...club, slug: SLUGS[1], owner }));
+      expect(nested.body.message).toBe('El nombre del dueño puede tener hasta 80 letras.');
+    });
+
+    it('el teléfono mal escrito dice si es el del club o el del dueño', async () => {
+      const bad = { ...club, slug: SLUGS[1], phone: '123' };
+      expect((await boss(http().post('/admin/clubs')).send(fresh(bad))).body.code).toBe('CLUB_PHONE');
+      const owner = { name: 'Otra', email: 'z@test-admin-clubs.test', phone: '123', password: PASSWORD };
+      const r = await boss(http().post('/admin/clubs')).send(fresh({ ...club, slug: SLUGS[1], owner }));
+      expect(r.body.code).toBe('OWNER_PHONE');
+    });
+
+    it('sumar dos veces al mismo dueño avisa y no deja otra entrada en la auditoría', async () => {
+      const before = await ds.getRepository(AdminAudit).countBy({ clubId, action: 'club_owner_added' });
+      const r = await boss(http().post(`/admin/clubs/${clubId}/owners`)).send({ name: 'Igual', email: mail('dueno') });
+      expect(r.status).toBe(409);
+      expect(r.body.code).toBe('OWNER_ALREADY_IN_CLUB');
+      expect(await ds.getRepository(AdminAudit).countBy({ clubId, action: 'club_owner_added' })).toBe(before);
+    });
+
+    it('la búsqueda ignora tildes y mayúsculas', async () => {
+      await ds.getRepository(Club).update({ id: clubId }, { city: 'Pigüé' });
+      const found = await boss(http().get('/admin/clubs?q=PIGUE'));
+      expect(found.body.items.map((c: { id: string }) => c.id)).toContain(clubId);
+    });
+  });
+
   describe('edición', () => {
     it('editar pide motivo y guarda el antes y el después', async () => {
       const put = (body: object) => http().put(`/admin/clubs/${clubId}`).set('Cookie', cookies.boss).send(body);
@@ -230,6 +266,25 @@ describe('Admin: clubes', () => {
       expect((await http().get(`/public/clubs/${SLUGS[0]}`)).status).toBe(404);
       expect((await set('pilot')).body.lifecycle).toBe('pilot');
       expect((await http().get(`/public/clubs/${SLUGS[0]}`)).status).toBe(200);
+    });
+
+    it('suspendido: el jugador ve que está pausado y el WhatsApp para reservar igual', async () => {
+      const set = (lifecycle: string) =>
+        http()
+          .patch(`/admin/clubs/${clubId}/lifecycle`)
+          .set('Cookie', cookies.boss)
+          .send({ lifecycle, reason: 'Prueba' });
+      await ds.getRepository(Club).update({ id: clubId }, { phone: '+5492926456789' });
+      await set('suspended');
+      const r = await http().get(`/public/clubs/${SLUGS[0]}`);
+      expect(r.status).toBe(410);
+      expect(r.body).toMatchObject({ code: 'CLUB_SUSPENDED', details: { phone: '+5492926456789' } });
+      expect(r.body.message).toContain('Escribiles por WhatsApp');
+      await ds.getRepository(Club).update({ id: clubId }, { phone: null });
+      const sinPhone = await http().get(`/public/clubs/${SLUGS[0]}`);
+      expect(sinPhone.body.details).toEqual({ phone: null });
+      expect(sinPhone.body.message).not.toContain('WhatsApp');
+      await set('pilot');
     });
   });
 

@@ -55,7 +55,8 @@ export class AdminClubsQueries {
     const search = f.q?.trim() ? `%${f.q.trim().replace(/[\\%_]/g, '\\$&')}%` : null;
     const rows: SummaryRow[] = await this.ds.query(
       `SELECT *, count(*) OVER ()::int AS total FROM (${SUMMARY}) s
-       WHERE ($1::text IS NULL OR name ILIKE $1 OR slug ILIKE $1 OR city ILIKE $1)
+       WHERE ($1::text IS NULL OR unaccent(name) ILIKE unaccent($1) OR slug ILIKE unaccent($1)
+              OR unaccent(city) ILIKE unaccent($1))
          AND ($2::text IS NULL OR lifecycle = $2) AND (NOT $3::boolean OR "atRisk")
        ORDER BY name, id LIMIT ${PAGE_SIZE} OFFSET $4`,
       [search, f.lifecycle ?? null, f.atRisk === 'true', (f.page - 1) * PAGE_SIZE],

@@ -7,7 +7,7 @@ Lo mantiene la skill `/contrato-api`. Los tipos de `cancha-ya-frontend/lib/types
 - Fechas: ISO 8601 en UTC (`2026-12-02T00:00:00.000Z`). El cliente las muestra en `timezone` del club.
 - Fechas de calendario: `YYYY-MM-DD` en hora del club.
 - Dinero: pesos enteros, sin centavos.
-- Errores: `{ statusCode, code, message }`. `message` está en español para mostrar; `code` es estable para lógica.
+- Errores: `{ statusCode, code, message, details? }`. `message` está en español para mostrar; `code` es estable para lógica; `details` (solo en algunos errores) trae datos para resolverlo.
 - Sesión del panel: cookie `cy_session` (httpOnly, 12 h). El cliente usa `credentials: 'include'`.
 - CSRF: todo POST/PATCH/DELETE que venga de un navegador tiene que traer un `Origin` incluido en `CORS_ORIGINS`. Si no, la API responde 403 `BAD_ORIGIN`.
 - **Día calendario y jornada.** En las rutas públicas un turno pertenece al día en que **empieza**: un 00:30 del sábado aparece el sábado. En la agenda del panel el día es la **jornada**: el viernes incluye la madrugada de la franja nocturna del viernes.
@@ -27,12 +27,12 @@ Lo mantiene la skill `/contrato-api`. Los tipos de `cancha-ya-frontend/lib/types
 - `SLOT_NOT_OFFERED` (422): el horario no existe en las franjas de la cancha.
 - `TOO_SOON` (422): el turno empieza antes de la anticipación mínima del club.
 - `OUT_OF_WINDOW` (422): fuera de los días habilitados para reservar.
-- `BAD_PHONE` (400): el teléfono no es un número argentino válido.
+- `BAD_PHONE` (400): el teléfono no es un número argentino válido. En el admin: `CLUB_PHONE` (WhatsApp del club) y `OWNER_PHONE` (celular del dueño), para marcar el campo correcto.
 - `CAPTCHA_FAILED` (400): falta el token de Turnstile o Cloudflare lo rechazó. El cliente regenera el captcha y reintenta.
 - `TOO_MANY_BOOKINGS` (422): el número no puede reservar más por la web. Cubre dos casos con **la misma respuesta**, para no revelarle a un tercero el estado de un número: superó el tope de reservas web activas de su nivel (nuevo 2, conocido 7, de confianza sin tope; cada club lo configura), o el club lo bloqueó (a mano o por 2 "no vino" en 90 días). Los turnos que carga el club no cuentan para el tope.
 - `TOO_LATE_TO_CANCEL` (422): ya pasó el plazo para cancelar online.
 - `NOT_ACTIVE` (409): la reserva ya estaba cancelada.
-- `CLUB_SUSPENDED` (410): el club no está tomando reservas online.
+- `CLUB_SUSPENDED` (410): el club no está tomando reservas online. El `message` lleva el nombre del club y es para mostrarle al jugador tal cual (no es un link roto: no mostrar 404). `details.phone` trae el WhatsApp del club (o `null`) para ofrecer escribirle.
 - `NOT_FOUND` (404).
 
 ## Auth (panel del club)
@@ -89,7 +89,7 @@ Cookie propia `cy_admin_session` (httpOnly, 8 h). La sesión del panel no sirve 
 | POST | `/admin/clubs` | `{ id, name, slug, address, city, phone?, cancellationHours, notes?, owner?: Owner }`. `id` es un UUID que genera el formulario: repetir el alta con el mismo `id` no crea otro club. `SLUG_TAKEN` (409), `OWNER_PASSWORD` y `OWNER_EXISTS` (400). Queda en `onboarding`. |
 | PUT | `/admin/clubs/:id` | Los mismos datos, sin `id` ni `owner`, más `reason`. |
 | PATCH | `/admin/clubs/:id/lifecycle` | `{ lifecycle, reason }`. La baja es `churned`: no se borra nada. |
-| POST | `/admin/clubs/:id/owners` | `Owner = { name, email, phone?, password? }`. Si el email ya tiene usuario, va sin `password`: se lo suma y conserva la suya. |
+| POST | `/admin/clubs/:id/owners` | `Owner = { name, email, phone?, password? }`. Si el email ya tiene usuario, va sin `password`: se lo suma y conserva la suya (y su nombre). 409 `OWNER_ALREADY_IN_CLUB` si ya es dueño de ese club. |
 | POST | `/admin/clubs/:id/courts` | `{ id, name, description?, sportCode, slotMinutes, schedule[{ days, startMinute, endMinute, price }] }`. `SCHEDULE_OVERLAP`, `BAD_SCHEDULE` (400). |
 | PUT | `/admin/clubs/:id/courts/:courtId` | Lo mismo, sin `id`, más `active` y `reason`. Reemplaza los horarios. `COURT_HAS_BOOKINGS` (409) al desactivar con turnos por jugar o turnos fijos. |
 
