@@ -20,6 +20,8 @@ export function publicBookingView(b: Booking) {
       b.status === 'pending_approval'
         ? new Date(b.startsAt.getTime() - APPROVAL_DEADLINE_HOURS * 3600_000).toISOString()
         : null,
+    /** Si el club la aprobó a mano (estaba pendiente): el jugador ve "El club confirmó tu turno". */
+    approvedAt: b.approvedAt?.toISOString() ?? null,
     court: { id: b.court.id, name: b.court.name, sportCode: b.court.sportCode },
     club: {
       name: b.club.name,

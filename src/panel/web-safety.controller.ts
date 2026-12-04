@@ -37,7 +37,7 @@ export class WebSafetyController {
   @Get('alerts')
   async alerts(@Param('clubId', ParseUUIDPipe) clubId: string) {
     const club = await this.clubs.getById(clubId);
-    const { burst, pendingApprovals } = await this.burst.alerts(club);
+    const { burst, pendingApprovals, nextPendingAt } = await this.burst.alerts(club);
     return {
       burst: burst
         ? {
@@ -47,6 +47,7 @@ export class WebSafetyController {
           }
         : null,
       pendingApprovals,
+      nextPendingAt: nextPendingAt?.toISOString() ?? null,
     };
   }
 
