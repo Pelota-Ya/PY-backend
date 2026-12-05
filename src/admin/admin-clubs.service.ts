@@ -1,30 +1,18 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import * as bcrypt from 'bcryptjs';
-import { DataSource, type EntityManager, In, MoreThan } from 'typeorm';
+import { DataSource, type EntityManager } from 'typeorm';
 import { BCRYPT_ROUNDS } from '@/auth/auth.service';
-import { ACTIVE_STATUSES, Booking } from '@/bookings/booking.entity';
 import { Club, type ClubLifecycle } from '@/clubs/club.entity';
 import { ClubMember } from '@/clubs/club-member.entity';
 import { ApiError, isPgError, notFound, PG } from '@/common/api-error';
 import { normalizeOrFail } from '@/customers/customers.service';
-import { expandSchedule, overlappingDay, ruleMinutes } from '@/courts/core/schedule';
-import { Court } from '@/courts/court.entity';
-import { PriceRule } from '@/courts/price-rule.entity';
-import { RecurringBooking } from '@/recurring-bookings/recurring-booking.entity';
+import type { CreateCourtDto } from '@/courts/court.dto';
+import { CourtEditorService } from '@/courts/court-editor.service';
 import { User } from '@/users/user.entity';
-import type {
-  ClubDataDto,
-  CourtDto,
-  CreateClubDto,
-  CreateCourtDto,
-  OwnerDto,
-  UpdateClubDto,
-  UpdateCourtDto,
-} from './admin-clubs.dto';
+import type { ClubDataDto, CreateClubDto, OwnerDto, UpdateClubDto, UpdateCourtDto } from './admin-clubs.dto';
 import { type Actor, audit } from './admin-audit.entity';
 
-const DAYS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 const MIN_PASSWORD = 8;
 
 const bad = (code: string, message: string) => new ApiError(HttpStatus.BAD_REQUEST, code, message);
@@ -33,7 +21,10 @@ const conflict = (code: string, message: string) => new ApiError(HttpStatus.CONF
 /** Alta y edición de clubes por el equipo. Cada cambio se audita en su misma transacción. */
 @Injectable()
 export class AdminClubsService {
-  constructor(@InjectDataSource() private readonly ds: DataSource) {}
+  constructor(
+    @InjectDataSource() private readonly ds: DataSource,
+    private readonly courts: CourtEditorService,
+  ) {}
 
   async create(dto: CreateClubDto, actor: Actor): Promise<string> {
     // Reintento de un alta que sí se guardó (se cortó la señal antes de la respuesta).
@@ -136,20 +127,12 @@ export class AdminClubsService {
     });
   }
 
-  async addCourt(clubId: string, { id, ...dto }: CreateCourtDto, actor: Actor): Promise<void> {
-    const rules = courtRules(dto);
+  async addCourt(clubId: string, dto: CreateCourtDto, actor: Actor): Promise<void> {
     await this.ds.transaction(async (em) => {
-      // Lock del club: dos altas simultáneas no quedan con el mismo orden.
-      if (!(await em.findOne(Club, { where: { id: clubId }, lock: { mode: 'pessimistic_write' } })))
-        throw notFound('No encontramos ese club.');
-      if (await em.existsBy(Court, { id, clubId })) return; // reintento de un alta que sí se guardó
-      const sortOrder = (await em.countBy(Court, { clubId })) + 1;
-      const court = await em.save(em.create(Court, { id, clubId, sortOrder, ...courtFields(dto) }));
-      await em.insert(
-        PriceRule,
-        rules.map((r) => ({ ...r, courtId: court.id })),
-      );
-      await audit(em, actor, { action: 'court_created', clubId, detail: { courtId: court.id, ...dto } });
+      const court = await this.courts.create(em, clubId, dto);
+      if (!court) return; // reintento de un alta que sí se guardó
+      const { id: _id, ...detail } = dto;
+      await audit(em, actor, { action: 'court_created', clubId, detail: { courtId: court.id, ...detail } });
     });
   }
 
@@ -160,30 +143,9 @@ export class AdminClubsService {
     { reason, active, ...dto }: UpdateCourtDto,
     actor: Actor,
   ): Promise<void> {
-    const rules = courtRules(dto);
     await this.ds.transaction(async (em) => {
-      const court = await em.findOne(Court, { where: { id: courtId, clubId }, lock: { mode: 'pessimistic_write' } });
-      if (!court) throw notFound('No encontramos esa cancha.');
-      if (court.active && !active) {
-        const upcoming = { courtId, status: In(ACTIVE_STATUSES), endsAt: MoreThan(new Date()) };
-        // Un turno fijo seguiría creando reservas en una cancha que la agenda ya no muestra.
-        if (
-          (await em.existsBy(Booking, upcoming)) ||
-          (await em.existsBy(RecurringBooking, { courtId, active: true }))
-        ) {
-          throw conflict(
-            'COURT_HAS_BOOKINGS',
-            'La cancha tiene turnos por jugar o turnos fijos. Cancelalos antes de desactivarla.',
-          );
-        }
-      }
-      const before = { ...court, schedule: await em.findBy(PriceRule, { courtId }) };
-      await em.update(Court, { id: courtId }, { ...courtFields(dto), active });
-      await em.delete(PriceRule, { courtId });
-      await em.insert(
-        PriceRule,
-        rules.map((r) => ({ ...r, courtId })),
-      );
+      // El equipo carga lo que le pide el club: no frena por turnos que quedan afuera del horario.
+      const { before } = await this.courts.update(em, clubId, courtId, dto, { active, confirmOutside: true });
       await audit(em, actor, {
         action: 'court_updated',
         clubId,
@@ -205,24 +167,6 @@ const clubFields = (d: ClubDataDto) => ({
   cancellationHours: d.cancellationHours,
   notes: d.notes ?? null,
 });
-
-const courtFields = (d: CourtDto) => ({
-  name: d.name,
-  description: d.description ?? null,
-  sportCode: d.sportCode,
-  slotMinutes: d.slotMinutes,
-});
-
-function courtRules(d: CourtDto) {
-  if (d.schedule.some((b) => b.startMinute === b.endMinute))
-    throw bad('BAD_SCHEDULE', 'Un horario empieza y termina a la misma hora.');
-  if (d.schedule.some((b) => ruleMinutes(b) < d.slotMinutes))
-    throw bad('BAD_SCHEDULE', 'Hay un horario más corto que un turno.');
-  const rules = expandSchedule(d.schedule);
-  const day = overlappingDay(rules);
-  if (day !== null) throw bad('SCHEDULE_OVERLAP', `Hay dos horarios que se pisan el ${DAYS[day]}.`);
-  return rules;
-}
 
 function slugTaken(e: unknown): never {
   if (isPgError(e, PG.UNIQUE_VIOLATION) && (e as { constraint?: string }).constraint === 'clubs_slug_key') {

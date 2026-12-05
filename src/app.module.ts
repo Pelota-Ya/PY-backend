@@ -20,7 +20,9 @@ import { TOO_MANY_REQUESTS_MESSAGE } from './common/api-error';
 import { CustomerTrustService } from './customers/customer-trust.service';
 import { CustomersService } from './customers/customers.service';
 import { HealthController } from './health.controller';
+import { CourtEditorService } from './courts/court-editor.service';
 import { PanelController } from './panel/panel.controller';
+import { PanelCourtsController } from './panel/panel-courts.controller';
 import { WebSafetyController } from './panel/web-safety.controller';
 import { PublicController } from './public/public.controller';
 import { RecurringMaterializerService } from './recurring-bookings/recurring-materializer.service';
@@ -38,11 +40,12 @@ import { RecurringMaterializerService } from './recurring-bookings/recurring-mat
     AuthModule,
     AdminModule,
   ],
-  controllers: [HealthController, PublicController, PanelController, WebSafetyController],
+  controllers: [HealthController, PublicController, PanelController, PanelCourtsController, WebSafetyController],
   providers: [
     // Orden de guards globales: throttle → JwtAuthGuard (registrado en AuthModule).
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     ClubsService,
+    CourtEditorService,
     AvailabilityService,
     CustomersService,
     CustomerTrustService,

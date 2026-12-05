@@ -1,16 +1,9 @@
 import { Body, Controller, Get, Ip, Param, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
 import { CurrentUser } from '@/auth/decorators';
 import { AdminArea, PlatformRoles } from '@/auth/platform-role.guard';
+import { CreateCourtDto } from '@/courts/court.dto';
 import type { User } from '@/users/user.entity';
-import {
-  ClubListDto,
-  CreateClubDto,
-  CreateCourtDto,
-  LifecycleDto,
-  OwnerDto,
-  UpdateClubDto,
-  UpdateCourtDto,
-} from './admin-clubs.dto';
+import { ClubListDto, CreateClubDto, LifecycleDto, OwnerDto, UpdateClubDto, UpdateCourtDto } from './admin-clubs.dto';
 import { AdminClubsQueries } from './admin-clubs.queries';
 import { AdminClubsService } from './admin-clubs.service';
 
