@@ -23,5 +23,5 @@ export const PG = {
 } as const;
 
 export function isPgError(e: unknown, code: string): boolean {
-  return typeof e === 'object' && e !== null && 'code' in e && (e as { code: unknown }).code === code;
+  return typeof e === 'object' && e !== null && 'code' in e && e.code === code;
 }

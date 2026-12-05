@@ -1,5 +1,5 @@
-import { Transform } from 'class-transformer';
 import { IsISO8601, IsOptional, IsString, IsUUID, Length, Matches, MaxLength } from 'class-validator';
+import { Trim } from '@/common/transforms';
 
 export class AvailabilityQueryDto {
   @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'La fecha tiene que tener el formato AAAA-MM-DD.' })
@@ -20,7 +20,7 @@ export class CreatePublicBookingDto {
   startsAt!: string;
 
   @IsString()
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @Trim()
   @Length(2, 60, { message: 'Ingresá tu nombre (entre 2 y 60 letras).' })
   name!: string;
 

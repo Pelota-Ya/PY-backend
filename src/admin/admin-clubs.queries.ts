@@ -44,6 +44,15 @@ interface SummaryRow {
   total?: number;
 }
 
+interface OverviewRow {
+  activeClubs: number;
+  pilotClubs: number;
+  atRiskClubs: number;
+  bookingsLast7d: number;
+  bookingsPrev7d: number;
+  onlineShare30d: number;
+}
+
 /** Saca las columnas que solo sirven para calcular totales. */
 const toSummary = ({ bookingsPrev7d: _p, web30: _w, all30: _a, total: _t, ...club }: SummaryRow) => club;
 
@@ -114,7 +123,7 @@ export class AdminClubsQueries {
   }
 
   private async hasWebBooking(clubId: string): Promise<boolean> {
-    const [r] = await this.ds.query(
+    const [r] = await this.ds.query<{ yes: boolean }[]>(
       `SELECT EXISTS (SELECT 1 FROM bookings WHERE club_id = $1 AND source = 'web') AS yes`,
       [clubId],
     );
@@ -122,7 +131,7 @@ export class AdminClubsQueries {
   }
 
   async overview() {
-    const [r] = await this.ds.query(`
+    const [r] = await this.ds.query<OverviewRow[]>(`
       SELECT count(*) FILTER (WHERE lifecycle = 'active')::int AS "activeClubs",
              count(*) FILTER (WHERE lifecycle = 'pilot')::int AS "pilotClubs",
              count(*) FILTER (WHERE "atRisk")::int AS "atRiskClubs",
@@ -135,7 +144,7 @@ export class AdminClubsQueries {
 
   async systemChecks() {
     const started = Date.now();
-    const [r] = await this.ds.query(
+    const [r] = await this.ds.query<{ pending: number }[]>(
       `SELECT count(*)::int AS pending FROM recurring_conflicts WHERE NOT resolved AND starts_at > now()`,
     );
     const ms = Date.now() - started;

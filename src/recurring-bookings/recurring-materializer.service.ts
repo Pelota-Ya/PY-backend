@@ -97,7 +97,7 @@ export class RecurringMaterializerService {
       } catch (e) {
         if (isPgError(e, PG.UNIQUE_VIOLATION)) {
           result.alreadyExisted++;
-        } else if (e instanceof HttpException && e.getStatus() === HttpStatus.CONFLICT) {
+        } else if (e instanceof HttpException && e.getStatus() === (HttpStatus.CONFLICT as number)) {
           result.conflicts.push({ recurringBookingId: rule.id, date: occ.date });
           await this.ds
             .getRepository(RecurringConflict)
