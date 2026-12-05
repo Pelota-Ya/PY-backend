@@ -1,8 +1,5 @@
 import { Type } from 'class-transformer';
 import {
-  ArrayMaxSize,
-  ArrayMinSize,
-  IsArray,
   IsBoolean,
   IsEmail,
   IsIn,
@@ -20,6 +17,7 @@ import {
 } from 'class-validator';
 import type { ClubLifecycle } from '@/clubs/club.entity';
 import { Trim, TrimToUndefined } from '@/common/transforms';
+import { CourtDto } from '@/courts/court.dto';
 
 export const LIFECYCLES: ClubLifecycle[] = ['lead', 'onboarding', 'pilot', 'active', 'suspended', 'churned'];
 /** Rutas propias de la web pública: un club con ese link la taparía. */
@@ -124,66 +122,6 @@ export class LifecycleDto {
   @MinLength(3, REASON)
   @MaxLength(200, REASON_MAX)
   reason!: string;
-}
-
-export class ScheduleBlockDto {
-  @IsArray()
-  @ArrayMinSize(1, { message: 'Elegí al menos un día en cada horario.' })
-  @ArrayMaxSize(7)
-  @IsInt({ each: true })
-  @Min(0, { each: true })
-  @Max(6, { each: true })
-  days!: number[];
-
-  @IsInt()
-  @Min(0)
-  @Max(1439)
-  startMinute!: number;
-
-  @IsInt()
-  @Min(1)
-  @Max(1440)
-  endMinute!: number;
-
-  @IsInt({ message: 'El precio va en pesos, sin centavos.' })
-  @Min(0, { message: 'El precio no puede ser negativo.' })
-  @Max(100_000_000, { message: 'El precio puede ser hasta $100.000.000.' })
-  price!: number;
-}
-
-export class CourtDto {
-  @Trim()
-  @IsString()
-  @MinLength(1, { message: 'Ingresá el nombre de la cancha.' })
-  @MaxLength(60, { message: 'El nombre de la cancha puede tener hasta 60 letras.' })
-  name!: string;
-
-  @TrimToUndefined()
-  @IsOptional()
-  @IsString()
-  @MaxLength(100, { message: 'La descripción puede tener hasta 100 letras.' })
-  description?: string;
-
-  @IsIn(['futbol5', 'futbol7', 'futbol11', 'padel', 'tenis', 'voley', 'handball', 'basquet', 'otro'], {
-    message: 'Elegí el deporte.',
-  })
-  sportCode!: string;
-
-  @IsIn([30, 45, 60, 90, 120], { message: 'Elegí cuánto dura el turno.' })
-  slotMinutes!: number;
-
-  @IsArray()
-  @ArrayMinSize(1, { message: 'Cargá al menos un horario.' })
-  @ArrayMaxSize(30)
-  @ValidateNested({ each: true })
-  @Type(() => ScheduleBlockDto)
-  schedule!: ScheduleBlockDto[];
-}
-
-export class CreateCourtDto extends CourtDto {
-  /** Lo genera el formulario. Si se corta la señal y se reintenta, no se crea dos veces. */
-  @IsUUID('4')
-  id!: string;
 }
 
 export class UpdateCourtDto extends CourtDto {

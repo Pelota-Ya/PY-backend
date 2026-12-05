@@ -1,6 +1,4 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
 import { ClubAccessGuard } from '@/auth/club-access.guard';
 import { CurrentUser } from '@/auth/decorators';
 import type { Booking } from '@/bookings/booking.entity';
@@ -9,7 +7,6 @@ import { panelBookingView } from '@/bookings/booking.views';
 import { PanelBookingsService } from '@/bookings/panel-bookings.service';
 import type { Club } from '@/clubs/club.entity';
 import { ClubsService, webBookingSettingsOf } from '@/clubs/clubs.service';
-import { Court } from '@/courts/court.entity';
 import { CustomerTrustService } from '@/customers/customer-trust.service';
 import { User } from '@/users/user.entity';
 import { AgendaQueryDto, CreateManualBookingDto } from './panel.dto';
@@ -23,7 +20,6 @@ export class PanelController {
     private readonly bookings: PanelBookingsService,
     private readonly outcomes: BookingOutcomesService,
     private readonly trust: CustomerTrustService,
-    @InjectRepository(Court) private readonly courts: Repository<Court>,
   ) {}
 
   /** Vista del panel con el nivel actual de los clientes (faltazos, bloqueado). */
@@ -45,32 +41,6 @@ export class PanelController {
       lifecycle: c.lifecycle,
       webBookings: webBookingSettingsOf(c),
     };
-  }
-
-  @Get('courts')
-  async listCourts(@Param('clubId', ParseUUIDPipe) clubId: string) {
-    const courts = await this.courts.find({
-      where: { clubId },
-      relations: { priceRules: true },
-      order: { sortOrder: 'ASC', name: 'ASC' },
-    });
-    return courts.map((c) => ({
-      id: c.id,
-      name: c.name,
-      description: c.description,
-      sportCode: c.sportCode,
-      slotMinutes: c.slotMinutes,
-      active: c.active,
-      priceRules: c.priceRules
-        .sort((a, b) => a.dayOfWeek - b.dayOfWeek || a.startMinute - b.startMinute)
-        .map((r) => ({
-          id: r.id,
-          dayOfWeek: r.dayOfWeek,
-          startMinute: r.startMinute,
-          endMinute: r.endMinute,
-          price: r.price,
-        })),
-    }));
   }
 
   @Get('agenda')

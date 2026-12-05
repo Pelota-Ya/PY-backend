@@ -51,3 +51,24 @@ export function overlappingDay(rules: ScheduleRule[]): number | null {
   }
   return null;
 }
+
+/**
+ * ¿Un turno que empieza el `dayOfWeek` a `startMinute` y dura `minutes` cae entero dentro del horario?
+ * Las franjas pegadas cuentan como una sola (18–20 y 20–24 cubren un turno de 19:30 a 21:00), y una franja que
+ * cruza la medianoche cubre la madrugada del día siguiente, también de sábado a domingo.
+ */
+export function fitsSchedule(rules: ScheduleRule[], dayOfWeek: number, startMinute: number, minutes: number): boolean {
+  const intervals = rules
+    .map((r) => ({ start: r.dayOfWeek * DAY + r.startMinute, end: r.dayOfWeek * DAY + r.startMinute + ruleMinutes(r) }))
+    // Copia una semana después: así la franja del sábado a la noche cubre el domingo de madrugada.
+    .flatMap((i) => [i, { start: i.start + WEEK, end: i.end + WEEK }])
+    .sort((a, b) => a.start - b.start);
+  const merged: { start: number; end: number }[] = [];
+  for (const i of intervals) {
+    const last = merged.at(-1);
+    if (last && i.start <= last.end) last.end = Math.max(last.end, i.end);
+    else merged.push({ ...i });
+  }
+  const start = dayOfWeek * DAY + startMinute;
+  return [start, start + WEEK].some((s) => merged.some((m) => m.start <= s && s + minutes <= m.end));
+}

@@ -50,7 +50,9 @@ Para todas estas rutas el usuario tiene que ser miembro del club. Si no lo es, l
 | Método | Ruta | Notas |
 |---|---|---|
 | GET | `/clubs/:clubId` | `{ id, name, slug, timezone, cancellationHours, lifecycle, webBookings: WebBookingSettings }` |
-| GET | `/clubs/:clubId/courts` | `[{ id, name, description, sportCode, slotMinutes, active, priceRules[{id,dayOfWeek,startMinute,endMinute,price}] }]` |
+| GET | `/clubs/:clubId/courts` | `[PanelCourt]`. Cualquier encargado. `PanelCourt = { id, name, description, sportCode, slotMinutes, active, priceRules[{id,dayOfWeek,startMinute,endMinute,price}] }` |
+| POST | `/clubs/:clubId/courts` | **Solo el dueño.** Body `{ id (uuid v4 que genera el formulario), name, description?, sportCode, slotMinutes (30\|45\|60\|90\|120), schedule[{ days[0–6], startMinute, endMinute, price }] }` → 201 `PanelCourt`. Reintentar con el mismo `id` no la duplica. `endMinute <= startMinute` = cruza la medianoche. Errores: `SCHEDULE_OVERLAP` (400, dos horarios se pisan), `BAD_SCHEDULE` (400, horario vacío o más corto que un turno). |
+| PUT | `/clubs/:clubId/courts/:courtId` | **Solo el dueño.** Lo mismo sin `id`, más `active` y `confirmOutside?`. Reemplaza los horarios; los turnos ya reservados conservan su precio y su hora. → 200 `PanelCourt`. Errores: los de POST, `BOOKINGS_OUTSIDE_SCHEDULE` (409, `details: { bookings, recurring }`: turnos por jugar y turnos fijos que entraban en el horario anterior y no entran en el nuevo; reenviar con `confirmOutside: true` para guardar igual, los turnos siguen en pie), `COURT_HAS_BOOKINGS` (409, desactivar con turnos por jugar o turnos fijos activos), `NOT_FOUND` (cancha de otro club). Los bloqueos no cuentan como turnos afuera. |
 | GET | `/clubs/:clubId/agenda?date=YYYY-MM-DD` | `{ date, timezone, courts[{ id, name, sportCode, slotMinutes, slots[{startsAt,endsAt,price,free}] }], bookings[PanelBooking], recurringConflicts[{id,recurringBookingId,courtId,startsAt,label,customerName}] }`. Es la jornada del club. |
 | POST | `/clubs/:clubId/bookings` | Body `{ kind: 'booking'\|'block', courtId, startsAt, endsAt, customerName?, customerPhone?, price?, blockReason? }`. Duración en múltiplos de 15 min. Sin `price`, toma el de la franja. Errores: `SLOT_TAKEN` (409, se pisa con otro turno o bloqueo), `PAST_DATE` (422, día que ya pasó; hoy sí se puede aunque el horario haya empezado), `OUTSIDE_HOURS` (422, un turno tiene que caer entero dentro del horario de la cancha; los bloqueos no). |
 | POST | `/clubs/:clubId/bookings/:bookingId/cancel` | → `PanelBooking` cancelada. También cancela una pendiente. |
@@ -108,7 +110,6 @@ Cookie propia `cy_admin_session` (httpOnly, 8 h). La sesión del panel no sirve 
 **Producto:**
 - Resolver los conflictos de turnos fijos desde el panel. Hoy se guardan y se avisan en la agenda.
 
-- ABM de canchas y franjas de precio.
 - ABM de turnos fijos con conflictos.
 - Equipo del club (invitar encargados).
 - Aviso al club cuando entra una reserva.
