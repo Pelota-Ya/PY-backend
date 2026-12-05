@@ -1,4 +1,3 @@
-import { Transform } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayMinSize,
@@ -17,6 +16,7 @@ import {
   Min,
   ValidateIf,
 } from 'class-validator';
+import { Trim } from '@/common/transforms';
 
 export class AgendaQueryDto {
   @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'La fecha tiene que tener el formato AAAA-MM-DD.' })
@@ -42,7 +42,7 @@ export class CreateManualBookingDto {
 
   @ValidateIf((o: CreateManualBookingDto) => o.kind === 'booking')
   @IsString()
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @Trim()
   @Length(2, 60, { message: 'Ingresá el nombre del cliente.' })
   customerName?: string;
 

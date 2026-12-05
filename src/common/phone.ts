@@ -14,7 +14,7 @@ export function normalizeArPhone(raw: string): string | null {
     parsed = local ? parsePhoneNumberFromString(local[1] + local[2], 'AR') : undefined;
   }
   if (!parsed?.isValid()) return null;
-  let e164 = parsed.number as string;
+  let e164 = parsed.number;
   // Celulares argentinos en E.164 llevan el 9 después del 54.
   if (e164.startsWith('+54') && !e164.startsWith('+549')) e164 = '+549' + e164.slice(3);
   return e164;

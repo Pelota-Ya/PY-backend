@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   ci:
-    name: Typecheck, tests and build
+    name: Lint, typecheck, tests and build
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -55,6 +55,9 @@ jobs:
         run: echo "JWT_SECRET=$(openssl rand -base64 48)" >> "$GITHUB_ENV"
 
       - run: npm ci
+
+      - name: Lint
+        run: npm run lint
 
       - name: Typecheck
         run: npm run typecheck

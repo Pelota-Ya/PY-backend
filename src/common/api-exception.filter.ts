@@ -38,7 +38,12 @@ export class ApiExceptionFilter implements ExceptionFilter {
       const body = exception.getResponse();
       const obj = typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : {};
       const rawMessage = obj.message ?? exception.message;
-      const message = Array.isArray(rawMessage) ? joinMessages(rawMessage) : String(rawMessage);
+      // Un message que no es texto ni lista (objeto) se mostraría como "[object Object]": se usa el del error.
+      const message = Array.isArray(rawMessage)
+        ? joinMessages(rawMessage)
+        : typeof rawMessage === 'string'
+          ? rawMessage
+          : exception.message;
       res.status(status).json({
         statusCode: status,
         code: typeof obj.code === 'string' ? obj.code : (DEFAULT_CODES[status] ?? 'ERROR'),

@@ -12,8 +12,8 @@ function entityFiles(dir: string): string[] {
 }
 
 describe('ENTITIES', () => {
-  it('incluye todas las clases @Entity de src', () => {
-    for (const file of entityFiles(join(__dirname, '..'))) require(file);
+  it('incluye todas las clases @Entity de src', async () => {
+    await Promise.all(entityFiles(join(__dirname, '..')).map((file) => import(file)));
     const declared = getMetadataArgsStorage()
       .tables.filter((t) => t.type === 'regular')
       .map((t) => t.target);

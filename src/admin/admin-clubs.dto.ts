@@ -1,4 +1,4 @@
-import { Transform, Type } from 'class-transformer';
+import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayMinSize,
@@ -19,11 +19,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import type { ClubLifecycle } from '@/clubs/club.entity';
-
-const Trim = () => Transform(({ value }) => (typeof value === 'string' ? value.trim() : value));
-/** Campo opcional: vacío o solo espacios cuenta como "sin cargar". */
-const TrimToUndefined = () =>
-  Transform(({ value }) => (typeof value === 'string' ? value.trim() || undefined : (value ?? undefined)));
+import { Trim, TrimToUndefined } from '@/common/transforms';
 
 export const LIFECYCLES: ClubLifecycle[] = ['lead', 'onboarding', 'pilot', 'active', 'suspended', 'churned'];
 /** Rutas propias de la web pública: un club con ese link la taparía. */
