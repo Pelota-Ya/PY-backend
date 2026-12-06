@@ -1,6 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { type EntityManager, Repository } from 'typeorm';
 import { ApiError } from '@/common/api-error';
 import { normalizeArPhone } from '@/common/phone';
 import { Customer } from './customer.entity';
@@ -30,12 +30,15 @@ export class CustomersService {
     name: string,
     rawPhone: string,
     opts: { overwriteName: boolean },
+    /** Para que corra en la transacción de quien llama (si después falla, no queda el nombre pisado). */
+    em?: EntityManager,
   ): Promise<Customer> {
     const phoneE164 = normalizeOrFail(rawPhone);
-    const insert = this.customers.createQueryBuilder().insert().values({ clubId, name: name.trim(), phoneE164 });
+    const repo = em ? em.getRepository(Customer) : this.customers;
+    const insert = repo.createQueryBuilder().insert().values({ clubId, name: name.trim(), phoneE164 });
     if (opts.overwriteName) insert.orUpdate(['name', 'updated_at'], ['club_id', 'phone_e164']);
     else insert.orIgnore();
     await insert.execute();
-    return this.customers.findOneByOrFail({ clubId, phoneE164 });
+    return repo.findOneByOrFail({ clubId, phoneE164 });
   }
 }

@@ -61,6 +61,11 @@ Para todas estas rutas el usuario tiene que ser miembro del club. Si no lo es, l
 | POST | `/clubs/:clubId/bookings/:bookingId/approve` | Aprueba una pendiente → `confirmed`. Si ya no estaba pendiente o el turno ya empezó: `NOT_ACTIVE` (409). |
 | POST | `/clubs/:clubId/bookings/:bookingId/reject` | Rechaza una pendiente → `cancelled`. El horario se libera. |
 | POST | `/clubs/:clubId/bookings/cancel-batch` | Body `{ bookingIds: uuid[] (1 a 50) }` → `{ cancelled }`. Máximo 50 por llamada (el panel parte listas más grandes en tandas). Cancela solo reservas **web**, activas y **futuras** del club; ignora el resto (otros clubes, turnos ya empezados, manuales y fijos). No aplica la política de cancelación. |
+| GET | `/clubs/:clubId/recurring-bookings` | `[RecurringBookingView]`: turnos fijos vigentes, ordenados por día y hora. Cualquier encargado (dueño o staff) maneja los turnos fijos. |
+| POST | `/clubs/:clubId/recurring-bookings` | Body `{ id (uuid v4 que genera el formulario), courtId, dayOfWeek (0–6), startMinute (0–1439, hora del club), durationMinutes? (15–300, múltiplo de 15; sin cargar, el turno de la cancha), customerName, customerPhone, label?, price? (sin cargar, el de la franja de cada fecha), startsOn? (YYYY-MM-DD, sin cargar hoy), endsOn? }` → 201 `RecurringBookingView`, con las fechas de las próximas 4 semanas ya agendadas. Reintentar con el mismo `id` no lo duplica. Errores: `RECURRING_CLASH` (409, alguna fecha futura se pisa con otro turno fijo, una reserva o un bloqueo de esa cancha; no se crea nada; `message` nombra el primero y cuenta el resto, ej. "Choca con el turno fijo de Los del laburo (martes 21:00)." o "Choca con el bloqueo del martes 8/12 de 18:00 a 20:00 (Torneo). Hay 2 choques más."; `details.total` = cantidad de choques; `details.clashes[]` = `{ type: 'booking'\|'block', bookingId, startsAt, endsAt, customerName, blockReason }` o `{ type: 'recurring', recurringBookingId, dayOfWeek, startMinute, durationMinutes, label, customerName }`, hasta 20), `OUTSIDE_HOURS` (422, no cae entero en el horario de la cancha, sin huecos en el medio), `PAST_DATE` (422), `NO_DATES` (422, no hay ningún día de esos entre `startsOn` y `endsOn`), `BAD_RANGE` (400, fin antes del inicio o duración que no es múltiplo de 15), `COURT_INACTIVE` (422), `NOT_FOUND` (cancha de otro club), `ID_TAKEN` (409, el `id` ya lo usa otro club: el formulario tiene que generar otro). |
+| POST | `/clubs/:clubId/recurring-bookings/:id/end` | Baja → `{ recurringBooking: RecurringBookingView, cancelledCount }`. Deja de agendarse (`active: false`, `endsOn` = hoy), cancela sus fechas futuras y descarta sus avisos de choque. `NOT_ACTIVE` (409) si ya estaba dado de baja. No hay "pausa": para vacaciones se saltean fechas. |
+| POST | `/clubs/:clubId/recurring-bookings/:id/skip` | Body `{ date: YYYY-MM-DD }` → `RecurringBookingView`. Saltea esa fecha: si estaba agendada se cancela; si todavía no (más de 4 semanas), queda guardada como salteada y el job no la crea. Resuelve el aviso de choque de esa fecha si había. `NOT_AN_OCCURRENCE` (422, ese día no le toca), `PAST_DATE` (422), `TOO_FAR` (422, más de un año adelante), `NOT_ACTIVE` (409). |
+| POST | `/clubs/:clubId/recurring-conflicts/:conflictId/resolve` | → `{ id, resolved: true }`. El aviso de choque deja de verse en la agenda. |
 | GET | `/clubs/:clubId/alerts` | `{ burst: { count, since, bookings[PanelBooking] } | null, pendingApprovals, nextPendingAt }`. `nextPendingAt`: inicio de la pendiente futura más próxima (o null), para que el aviso lleve a ese día. `burst` aparece si entraron `burstThreshold` reservas web de números nuevos en `burstWindowMinutes` (y después del último "Está todo bien"). |
 | POST | `/clubs/:clubId/alerts/burst/ack` | "Está todo bien": 204. Las reservas hasta ahora dejan de contar para la alerta. |
 | PATCH | `/clubs/:clubId/customers/:customerId/trust` | Body `{ action: 'trust'|'block'|'reset' }` → `{ tier, strikes }`. `block` lo puede hacer cualquier encargado; `trust` y `reset` **solo el dueño** (`FORBIDDEN` 403). `reset` desbloquea o quita la confianza y deja sin efecto los "no vino" marcados hasta ahora. Queda registrado quién y cuándo. |
@@ -73,6 +78,8 @@ Para todas estas rutas el usuario tiene que ser miembro del club. Si no lo es, l
 - Un turno web jugado cuenta para pasar a "conocido" recién 7 días después (plazo para marcar "no vino"); los que carga el club cuentan en el momento.
 - `customer.tier` y `customer.strikes`: nivel y "no vino" vigentes **hoy**. Vienen en la agenda y en las respuestas de las acciones; en `alerts.burst.bookings` vienen en `null`.
 - Los turnos `confirmed` pasan solos a `completed` cuando terminan (job cada 15 min). Las `pending_approval` que el club no aprobó se cancelan solas 2 h antes del turno.
+
+`RecurringBookingView = { id, courtId, courtName, dayOfWeek, startMinute, durationMinutes, label, price, startsOn, endsOn, active, customer: { id, name, phone }, upcoming[{ startsAt, status: 'booked'|'skipped'|'conflict', bookingId, conflictId }] }`. `upcoming`: fechas futuras ya agendadas (`booked`), salteadas por el club (`skipped`) o sin agendar porque chocaban (`conflict`, con su `conflictId` para resolverlo).
 
 `WebBookingSettings = { maxActiveNew (1 a 20), maxActiveKnown (1 a 50), requireApprovalForNew: boolean, burstThreshold (2 a 50), burstWindowMinutes (5 a 240) }`
 
@@ -108,8 +115,7 @@ Cookie propia `cy_admin_session` (httpOnly, 8 h). La sesión del panel no sirve 
 - **Deploy:** la API tiene que quedar en el mismo dominio que el dashboard (`api.canchaya.com.ar`, no `*.up.railway.app`), y hay que configurar `TRUST_PROXY_HOPS` según el hosting.
 
 **Producto:**
-- Resolver los conflictos de turnos fijos desde el panel. Hoy se guardan y se avisan en la agenda.
+- Editar un turno fijo (día, hora, cancha, cliente, precio) sin darlo de baja.
 
-- ABM de turnos fijos con conflictos.
 - Equipo del club (invitar encargados).
 - Aviso al club cuando entra una reserva.

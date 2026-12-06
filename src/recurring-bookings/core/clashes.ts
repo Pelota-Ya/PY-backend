@@ -1,0 +1,105 @@
+import { TZDate } from '@date-fns/tz';
+import { format } from 'date-fns';
+import { addLocalDays, instantToLocalDate, MINUTES_PER_DAY } from '@/availability/core/local-time';
+import { type Occurrence, occurrencesBetween, type RecurringRule } from '../occurrences';
+
+const DAYS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+
+export interface TimedItem {
+  startsAt: Date;
+  endsAt: Date;
+}
+
+/**
+ * Cada reserva o bloqueo que se pisa con alguna fecha futura del turno fijo (intervalos `[inicio, fin)`).
+ * Mira también la fecha anterior a cada reserva: un turno fijo de las 23:30 puede terminar en la madrugada siguiente.
+ */
+export function bookingClashes<T extends TimedItem>(
+  rule: RecurringRule,
+  items: T[],
+  tz: string,
+  now: Date,
+): { item: T; occurrence: Occurrence }[] {
+  const out: { item: T; occurrence: Occurrence }[] = [];
+  for (const item of items) {
+    const from = addLocalDays(instantToLocalDate(item.startsAt, tz), -1);
+    const days = daysBetween(from, instantToLocalDate(item.endsAt, tz)) + 1;
+    const hit = occurrencesBetween(rule, from, days, tz).find(
+      (o) => o.startsAt > now && o.startsAt < item.endsAt && item.startsAt < o.endsAt,
+    );
+    if (hit) out.push({ item, occurrence: hit });
+  }
+  return out;
+}
+
+/**
+ * Dos turnos fijos de la misma cancha se pisan si alguna fecha real de uno se cruza con una del otro. Se comparan
+ * fechas concretas (no las vigencias crudas): vigencias que se cruzan sin un día en común no chocan, y la última
+ * noche de uno sí choca con la primera madrugada del otro. Como se repiten cada semana, alcanza con mirar los primeros
+ * 9 días del período en que rigen los dos (uno antes, por las madrugadas).
+ */
+export function rulesOverlap(a: RecurringRule, b: RecurringRule, tz: string): boolean {
+  const open = '9999-12-31';
+  const from = addLocalDays(a.startsOn > b.startsOn ? a.startsOn : b.startsOn, -1);
+  const lastA = a.endsOn ?? open;
+  const lastB = b.endsOn ?? open;
+  const to = addLocalDays(lastA < lastB ? lastA : lastB, 1);
+  const days = Math.min(daysBetween(from, to) + 1, 9);
+  if (days <= 0) return false;
+  const occB = occurrencesBetween(b, from, days, tz);
+  return occurrencesBetween(a, from, days, tz).some((x) =>
+    occB.some((y) => x.startsAt < y.endsAt && y.startsAt < x.endsAt),
+  );
+}
+
+export type Clash =
+  | {
+      type: 'booking' | 'block';
+      bookingId: string;
+      startsAt: string;
+      endsAt: string;
+      customerName: string | null;
+      blockReason: string | null;
+    }
+  | {
+      type: 'recurring';
+      recurringBookingId: string;
+      dayOfWeek: number;
+      startMinute: number;
+      durationMinutes: number;
+      label: string | null;
+      customerName: string;
+    };
+
+/** "Choca con el turno de Juan del martes 8/12 a las 21:00." (+ "Hay 2 choques más." si hay varios). */
+export function clashMessage(clashes: Clash[], tz: string, total = clashes.length): string {
+  const [first] = clashes;
+  const rest = total - 1;
+  const more = rest === 0 ? '' : rest === 1 ? ' Hay 1 choque más.' : ` Hay ${rest} choques más.`;
+  return `Choca con ${describe(first, tz)}.${more}`;
+}
+
+function describe(c: Clash, tz: string): string {
+  if (c.type === 'recurring') {
+    const who = c.label ?? c.customerName;
+    return `el turno fijo de ${who} (${DAYS[c.dayOfWeek]} ${hhmm(c.startMinute)})`;
+  }
+  const start = new TZDate(new Date(c.startsAt).getTime(), tz);
+  const end = new TZDate(new Date(c.endsAt).getTime(), tz);
+  const day = `${DAYS[start.getDay()]} ${format(start, 'd/M')}`;
+  if (c.type === 'block') {
+    const reason = c.blockReason ? ` (${c.blockReason})` : '';
+    return `el bloqueo del ${day} de ${format(start, 'HH:mm')} a ${format(end, 'HH:mm')}${reason}`;
+  }
+  const who = c.customerName ? ` de ${c.customerName}` : '';
+  return `el turno${who} del ${day} a las ${format(start, 'HH:mm')}`;
+}
+
+function hhmm(minute: number): string {
+  const m = minute % MINUTES_PER_DAY;
+  return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+}
+
+function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+}
