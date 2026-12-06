@@ -1,5 +1,5 @@
 import type { CustomerTrust } from '@/customers/customer-trust.service';
-import { APPROVAL_DEADLINE_HOURS, type Booking } from './booking.entity';
+import { APPROVAL_DEADLINE_HOURS, type Booking, recurringRequestOf } from './booking.entity';
 
 /** Lo que ve el jugador de SU reserva. Nunca datos de otros jugadores. */
 export function publicBookingView(b: Booking) {
@@ -22,6 +22,8 @@ export function publicBookingView(b: Booking) {
         : null,
     /** Si el club la aprobó a mano (estaba pendiente): el jugador ve "El club confirmó tu turno". */
     approvedAt: b.approvedAt?.toISOString() ?? null,
+    /** Pidió este horario todas las semanas: pendiente, aprobado (ya es turno fijo) o no aprobado. */
+    recurringRequest: recurringRequestOf(b),
     court: { id: b.court.id, name: b.court.name, sportCode: b.court.sportCode },
     club: {
       name: b.club.name,
@@ -54,6 +56,8 @@ export function panelBookingView(b: Booking, trust?: Map<string, CustomerTrust>)
     customerTier: b.customerTier,
     approvedAt: b.approvedAt?.toISOString() ?? null,
     cancelReason: b.cancelReason,
+    /** El jugador pidió este horario todas las semanas (solo reservas web). */
+    recurringRequest: recurringRequestOf(b),
     /** Nombre que escribió quien reservó por la web (null en manuales y turnos fijos). */
     submittedName: b.submittedName,
     /** Reservó con un nombre distinto al que el club tiene para ese teléfono: ¿es la misma persona? */

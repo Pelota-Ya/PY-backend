@@ -24,10 +24,12 @@ import { CourtEditorService } from './courts/court-editor.service';
 import { PanelController } from './panel/panel.controller';
 import { PanelCourtsController } from './panel/panel-courts.controller';
 import { PanelRecurringController } from './panel/panel-recurring.controller';
+import { PanelRecurringRequestsController } from './panel/panel-recurring-requests.controller';
 import { WebSafetyController } from './panel/web-safety.controller';
 import { PublicController } from './public/public.controller';
 import { RecurringBookingsService } from './recurring-bookings/recurring-bookings.service';
 import { RecurringMaterializerService } from './recurring-bookings/recurring-materializer.service';
+import { RecurringRequestsService } from './recurring-bookings/recurring-requests.service';
 
 @Module({
   imports: [
@@ -48,6 +50,7 @@ import { RecurringMaterializerService } from './recurring-bookings/recurring-mat
     PanelController,
     PanelCourtsController,
     PanelRecurringController,
+    PanelRecurringRequestsController,
     WebSafetyController,
   ],
   providers: [
@@ -63,6 +66,7 @@ import { RecurringMaterializerService } from './recurring-bookings/recurring-mat
     PanelBookingsService,
     RecurringMaterializerService,
     RecurringBookingsService,
+    RecurringRequestsService,
     BookingLifecycleService,
     BookingOutcomesService,
     BurstAlertService,

@@ -17,6 +17,8 @@ export async function findClashes(
   tz: string,
   today: string,
   now: Date,
+  /** La reserva que va a pasar a ser la primera fecha del turno fijo (pedido desde la web): no choca consigo misma. */
+  excludeBookingId?: string,
 ): Promise<Clash[]> {
   const from = localToInstant(rule.startsOn, 0, tz);
   const [rules, bookings] = await Promise.all([
@@ -45,7 +47,9 @@ export async function findClashes(
     label: r.label,
     customerName: r.customer.name,
   }));
-  const others = bookings.filter((b) => !(b.recurringBookingId && ruleIds.has(b.recurringBookingId)));
+  const others = bookings.filter(
+    (b) => b.id !== excludeBookingId && !(b.recurringBookingId && ruleIds.has(b.recurringBookingId)),
+  );
   for (const { item: b } of bookingClashes(rule, others, tz, now)) {
     clashes.push({
       type: b.kind,

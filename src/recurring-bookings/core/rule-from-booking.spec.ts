@@ -1,0 +1,32 @@
+import { localToInstant } from '@/availability/core/local-time';
+import { occurrencesBetween } from '../occurrences';
+import { ruleFromBooking } from './rule-from-booking';
+
+const TZ = 'America/Argentina/Buenos_Aires';
+
+describe('ruleFromBooking', () => {
+  it('martes 21:00 de 60 min en la hora del club (00:00 UTC del miércoles)', () => {
+    const startsAt = localToInstant('2026-12-08', 21 * 60, TZ);
+    expect(startsAt.toISOString()).toBe('2026-12-09T00:00:00.000Z');
+    expect(ruleFromBooking({ startsAt, endsAt: new Date(startsAt.getTime() + 3600_000) }, TZ)).toEqual({
+      dayOfWeek: 2,
+      startMinute: 1260,
+      durationMinutes: 60,
+      startsOn: '2026-12-08',
+      endsOn: null,
+    });
+  });
+
+  it('una reserva de las 00:30 es de los miércoles, no de los martes', () => {
+    const startsAt = localToInstant('2026-12-09', 30, TZ);
+    const rule = ruleFromBooking({ startsAt, endsAt: new Date(startsAt.getTime() + 90 * 60_000) }, TZ);
+    expect(rule).toMatchObject({ dayOfWeek: 3, startMinute: 30, durationMinutes: 90, startsOn: '2026-12-09' });
+  });
+
+  it('la primera fecha del turno fijo es exactamente la reserva', () => {
+    const startsAt = localToInstant('2026-12-12', 19 * 60 + 30, TZ);
+    const endsAt = new Date(startsAt.getTime() + 90 * 60_000);
+    const [first] = occurrencesBetween(ruleFromBooking({ startsAt, endsAt }, TZ), '2026-12-12', 7, TZ);
+    expect([first.startsAt, first.endsAt]).toEqual([startsAt, endsAt]);
+  });
+});

@@ -1,4 +1,4 @@
-import { IsISO8601, IsOptional, IsString, IsUUID, Length, Matches, MaxLength } from 'class-validator';
+import { IsBoolean, IsISO8601, IsOptional, IsString, IsUUID, Length, Matches, MaxLength } from 'class-validator';
 import { Trim } from '@/common/transforms';
 
 export class AvailabilityQueryDto {
@@ -33,4 +33,9 @@ export class CreatePublicBookingDto {
   @IsString()
   @MaxLength(2048)
   turnstileToken?: string;
+
+  /** "Quiero este horario todas las semanas": el club lo aprueba (o no) desde el panel. */
+  @IsOptional()
+  @IsBoolean()
+  wantsRecurring?: boolean;
 }

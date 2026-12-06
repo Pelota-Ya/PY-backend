@@ -253,7 +253,8 @@ export class RecurringBookingsService {
     }
   }
 
-  private async one(club: Club, id: string, now: Date) {
+  /** Vista del panel de un turno fijo del club (con sus próximas fechas). */
+  async one(club: Club, id: string, now = new Date()) {
     const rule = await this.ds.getRepository(RecurringBooking).findOne({
       where: { id, clubId: club.id },
       relations: { customer: true, court: true },
