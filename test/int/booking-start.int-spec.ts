@@ -120,6 +120,51 @@ describe('Empezó: hora real de inicio (Postgres)', () => {
     });
   });
 
+  it('no se deshace "Empezó" de otro club', async () => {
+    const { b, at } = await booking();
+    await outcomes.start(club, b.id, undefined, at('21:05'));
+    await expect(outcomes.unstart(otherClub, b.id)).rejects.toMatchObject({ response: { code: 'NOT_FOUND' } });
+  });
+
+  it('no se marca "Empezó" en un turno de hace más de 7 días', async () => {
+    const { b, at } = await booking();
+    await expect(
+      outcomes.start(club, b.id, at('21:10'), new Date(at('21:10').getTime() + 8 * 24 * 3600_000)),
+    ).rejects.toMatchObject({ response: { code: 'TOO_OLD' } });
+  });
+
+  it('si otro encargado marca "Empezó" mientras se marca "no vino", gana "Empezó"', async () => {
+    const { b, at } = await booking();
+    // "No vino" leyó la reserva sin startedAt; justo antes de su UPDATE, otro encargado marca "Empezó".
+    const repo = ds.getRepository(Booking);
+    const findOneBy = repo.findOneBy.bind(repo);
+    const original = ds.manager.getRepository.bind(ds.manager);
+    const spy = jest.spyOn(ds.manager, 'getRepository');
+    let first = true;
+    spy.mockImplementation(((target: unknown) => {
+      const r = original(target as typeof Booking);
+      if (target === Booking && first) {
+        first = false;
+        return Object.assign(Object.create(r), {
+          findOneBy: async (w: object) => {
+            const found = await findOneBy(w);
+            await repo.update({ id: b.id }, { startedAt: at('21:05') });
+            return found;
+          },
+        });
+      }
+      return r;
+    }) as typeof ds.manager.getRepository);
+    try {
+      await expect(outcomes.markNoShow(club, b.id, at('21:40'))).rejects.toMatchObject({
+        response: { code: 'ALREADY_STARTED' },
+      });
+    } finally {
+      spy.mockRestore();
+    }
+    expect((await repo.findOneByOrFail({ id: b.id })).status).toBe('confirmed');
+  });
+
   it('"Empezó" cuenta como "vino": no se puede marcar "no vino" hasta deshacerlo', async () => {
     const { b, at } = await booking();
     await outcomes.start(club, b.id, undefined, at('21:05'));

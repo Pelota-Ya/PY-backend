@@ -58,15 +58,20 @@ export class BookingOutcomesService {
     // Mismo lock que la reserva web del número: no se cruza con una reserva que se está creando con el nivel viejo.
     return this.ds.transaction(async (em) => {
       await this.trust.lock(em, club.id, customerId);
-      return this.transition(
-        em,
-        club,
-        b.id,
-        ['confirmed', 'completed'],
-        { status: 'no_show', noShowAt: now },
-        // Si otro encargado marcó "Empezó" mientras tanto, no se pisa.
-        { startedAt: IsNull() },
-      );
+      try {
+        return await this.transition(
+          em,
+          club,
+          b.id,
+          ['confirmed', 'completed'],
+          { status: 'no_show', noShowAt: now },
+          // Si otro encargado marcó "Empezó" mientras tanto, no se pisa.
+          { startedAt: IsNull() },
+        );
+      } catch (e) {
+        const fresh = await this.find(em, club, b.id);
+        throw fresh.startedAt ? alreadyStarted() : e;
+      }
     });
   }
 
@@ -87,6 +92,14 @@ export class BookingOutcomesService {
     const b = await this.find(this.ds.manager, club, bookingId);
     if (b.kind !== 'booking') {
       throw new ApiError(HttpStatus.BAD_REQUEST, 'NOT_A_BOOKING', 'Los bloqueos no se empiezan.');
+    }
+    // Mismo tope que "no vino": no se reescribe la historia de turnos viejos.
+    if (now.getTime() - b.startsAt.getTime() > NO_SHOW_MAX_AGE_DAYS * 24 * 3600_000) {
+      throw new ApiError(
+        HttpStatus.UNPROCESSABLE_ENTITY,
+        'TOO_OLD',
+        `Solo se puede marcar "Empezó" hasta ${NO_SHOW_MAX_AGE_DAYS} días después del turno.`,
+      );
     }
     const at = startedAt ?? now;
     if (at.getTime() > now.getTime() + CLOCK_SKEW_MS)

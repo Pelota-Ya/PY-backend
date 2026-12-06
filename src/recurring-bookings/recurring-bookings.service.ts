@@ -1,6 +1,6 @@
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { DataSource, type EntityManager, In, MoreThan } from 'typeorm';
+import { DataSource, type EntityManager, In, IsNull, MoreThan } from 'typeorm';
 import { AvailabilityService } from '@/availability/availability.service';
 import { addLocalDays, isValidLocalDate } from '@/availability/core/local-time';
 import { ACTIVE_STATUSES, Booking } from '@/bookings/booking.entity';
@@ -139,7 +139,14 @@ export class RecurringBookingsService {
       );
       const r = await em.update(
         Booking,
-        { recurringBookingId: id, clubId: club.id, status: In(ACTIVE_STATUSES), startsAt: MoreThan(now) },
+        // Una fecha que ya empezaron a jugar (marcaron "Empezó" antes de hora) no se cancela.
+        {
+          recurringBookingId: id,
+          clubId: club.id,
+          status: In(ACTIVE_STATUSES),
+          startsAt: MoreThan(now),
+          startedAt: IsNull(),
+        },
         { status: 'cancelled', cancelledAt: now, cancelledBy: 'club' },
       );
       await em.update(RecurringConflict, { recurringBookingId: id, resolved: false }, { resolved: true });
