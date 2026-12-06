@@ -101,6 +101,7 @@ export class PublicController {
       startsAt: new Date(dto.startsAt),
       name: dto.name,
       phone: dto.phone,
+      wantsRecurring: dto.wantsRecurring ?? false,
     });
     return { manageToken, ...publicBookingView(booking) };
   }

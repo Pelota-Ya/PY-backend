@@ -21,6 +21,8 @@ export interface CreatePublicBookingInput {
   startsAt: Date;
   name: string;
   phone: string;
+  /** Pide este horario todas las semanas (lo aprueba el club). */
+  wantsRecurring?: boolean;
 }
 
 @Injectable()
@@ -89,6 +91,7 @@ export class PublicBookingsService {
         source: 'web',
         submittedName: input.name.trim(),
         manageTokenHash: hash,
+        recurringRequest: input.wantsRecurring ? 'pending' : null,
       },
       club.name,
       // Nivel de confianza y tope dentro de la transacción, con lock del cliente: dos POST simultáneos no lo superan.
