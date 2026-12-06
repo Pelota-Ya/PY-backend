@@ -17,9 +17,14 @@ export async function findClashes(
   tz: string,
   today: string,
   now: Date,
-  /** Reservas que van a pasar a ser fechas del turno fijo (pedido desde la web): no chocan con él. */
-  excludeBookingIds: ReadonlySet<string> = new Set(),
+  opts: {
+    /** Reservas que van a pasar a ser fechas del turno fijo (pedido desde la web): no chocan con él. */
+    excludeBookingIds?: ReadonlySet<string>;
+    /** El turno fijo que se está editando: ni él ni sus fechas chocan con su horario nuevo. */
+    ignoreRecurringId?: string;
+  } = {},
 ): Promise<Clash[]> {
+  const { excludeBookingIds = new Set<string>(), ignoreRecurringId } = opts;
   const from = localToInstant(rule.startsOn, 0, tz);
   const [rules, bookings] = await Promise.all([
     em.find(RecurringBooking, { where: { courtId, active: true }, relations: { customer: true } }),
@@ -36,7 +41,9 @@ export async function findClashes(
     }),
   ]);
 
-  const clashingRules = rules.filter((r) => (r.endsOn === null || r.endsOn >= today) && rulesOverlap(rule, r, tz));
+  const clashingRules = rules.filter(
+    (r) => r.id !== ignoreRecurringId && (r.endsOn === null || r.endsOn >= today) && rulesOverlap(rule, r, tz),
+  );
   const ruleIds = new Set(clashingRules.map((r) => r.id));
   const clashes: Clash[] = clashingRules.map((r) => ({
     type: 'recurring',
@@ -48,7 +55,9 @@ export async function findClashes(
     customerName: r.customer.name,
   }));
   const others = bookings.filter(
-    (b) => !excludeBookingIds.has(b.id) && !(b.recurringBookingId && ruleIds.has(b.recurringBookingId)),
+    (b) =>
+      !excludeBookingIds.has(b.id) &&
+      !(b.recurringBookingId && (ruleIds.has(b.recurringBookingId) || b.recurringBookingId === ignoreRecurringId)),
   );
   for (const { item: b } of bookingClashes(rule, others, tz, now)) {
     clashes.push({

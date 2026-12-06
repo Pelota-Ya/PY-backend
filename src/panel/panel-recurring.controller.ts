@@ -1,8 +1,13 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, UseGuards } from '@nestjs/common';
 import { ClubAccessGuard } from '@/auth/club-access.guard';
 import { ClubsService } from '@/clubs/clubs.service';
-import { CreateRecurringBookingDto, SkipDateDto } from '@/recurring-bookings/recurring-bookings.dto';
+import {
+  CreateRecurringBookingDto,
+  SkipDateDto,
+  UpdateRecurringBookingDto,
+} from '@/recurring-bookings/recurring-bookings.dto';
 import { RecurringBookingsService } from '@/recurring-bookings/recurring-bookings.service';
+import { RecurringEditorService } from '@/recurring-bookings/recurring-editor.service';
 
 /** Turnos fijos del club. Los maneja cualquier encargado (dueño o staff): es operación diaria, como la agenda. */
 @UseGuards(ClubAccessGuard)
@@ -11,6 +16,7 @@ export class PanelRecurringController {
   constructor(
     private readonly clubs: ClubsService,
     private readonly recurring: RecurringBookingsService,
+    private readonly editor: RecurringEditorService,
   ) {}
 
   @Get('recurring-bookings')
@@ -21,6 +27,15 @@ export class PanelRecurringController {
   @Post('recurring-bookings')
   async create(@Param('clubId', ParseUUIDPipe) clubId: string, @Body() dto: CreateRecurringBookingDto) {
     return this.recurring.create(await this.clubs.getById(clubId), dto);
+  }
+
+  @Patch('recurring-bookings/:recurringId')
+  async update(
+    @Param('clubId', ParseUUIDPipe) clubId: string,
+    @Param('recurringId', ParseUUIDPipe) recurringId: string,
+    @Body() dto: UpdateRecurringBookingDto,
+  ) {
+    return this.editor.update(await this.clubs.getById(clubId), recurringId, dto);
   }
 
   @Post('recurring-bookings/:recurringId/end')

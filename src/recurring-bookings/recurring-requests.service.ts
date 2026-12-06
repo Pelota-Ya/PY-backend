@@ -9,15 +9,14 @@ import { ApiError, notFound } from '@/common/api-error';
 import { Court } from '@/courts/court.entity';
 import { CustomerTrustService } from '@/customers/customer-trust.service';
 import { assertFitsSchedule } from './assert-fits-schedule';
-import { clashMessage } from './core/clashes';
 import { isOccurrenceOf, ruleFromBooking } from './core/rule-from-booking';
 import type { RecurringRule } from './occurrences';
 import { findClashes } from './recurring-clash-finder';
+import { clashError } from './recurring-errors';
 import { RecurringBooking } from './recurring-booking.entity';
 import { RecurringBookingsService } from './recurring-bookings.service';
 import { RecurringMaterializerService } from './recurring-materializer.service';
 
-const MAX_CLASH_DETAILS = 20;
 /** Tope de la lista de pedidos: si llega spam con números rotativos, no se vuelve una consulta sin fin. */
 const MAX_PENDING = 100;
 const notPending = () => new ApiError(HttpStatus.CONFLICT, 'NOT_PENDING', 'Este pedido ya no está pendiente.');
@@ -97,14 +96,9 @@ export class RecurringRequestsService {
         club.timezone,
         this.availability.today(club, now),
         now,
-        new Set([b.id, ...adopted.map((x) => x.id)]),
+        { excludeBookingIds: new Set([b.id, ...adopted.map((x) => x.id)]) },
       );
-      if (clashes.length > 0) {
-        throw new ApiError(HttpStatus.CONFLICT, 'RECURRING_CLASH', clashMessage(clashes, club.timezone), {
-          clashes: clashes.slice(0, MAX_CLASH_DETAILS),
-          total: clashes.length,
-        });
-      }
+      if (clashes.length > 0) throw clashError(clashes, club.timezone);
       await em.insert(RecurringBooking, {
         id: ruleId,
         clubId: club.id,

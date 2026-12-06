@@ -9,3 +9,7 @@ export const TrimToUndefined = () =>
   Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' ? value.trim() || undefined : (value ?? undefined),
   );
+
+/** Campo que se puede borrar al editar: vacío, solo espacios o null cuentan como "borrarlo" (null). Sin mandar sigue sin mandar. */
+export const TrimToNull = () =>
+  Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() || null : value));

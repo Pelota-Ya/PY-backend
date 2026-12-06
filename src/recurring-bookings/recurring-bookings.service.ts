@@ -9,24 +9,19 @@ import type { Club } from '@/clubs/club.entity';
 import { ApiError, isPgError, notFound, PG } from '@/common/api-error';
 import { Court } from '@/courts/court.entity';
 import { CustomersService } from '@/customers/customers.service';
-import { assertFitsSchedule } from './assert-fits-schedule';
-import { clashMessage } from './core/clashes';
+import { assertFitsSchedule, assertHasDates } from './assert-fits-schedule';
 import { occurrencesBetween, type RecurringRule } from './occurrences';
 import { findClashes } from './recurring-clash-finder';
 import type { CreateRecurringBookingDto } from './recurring-bookings.dto';
 import { RecurringBooking } from './recurring-booking.entity';
 import { recurringBookingView } from './recurring-booking.view';
 import { RecurringConflict } from './recurring-conflict.entity';
+import { badDuration, clashError, courtInactive, notActive, ruleNotFound } from './recurring-errors';
 import { RecurringMaterializerService } from './recurring-materializer.service';
 
-const DAYS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 const error = (status: HttpStatus, code: string, message: string) => new ApiError(status, code, message);
-const ruleNotFound = () => notFound('No encontramos ese turno fijo.');
-const notActive = () => error(HttpStatus.CONFLICT, 'NOT_ACTIVE', 'Este turno fijo ya está dado de baja.');
 const idTaken = () =>
   error(HttpStatus.CONFLICT, 'ID_TAKEN', 'No se pudo guardar el turno fijo. Cerrá el formulario y cargalo de nuevo.');
-/** En la respuesta del choque: el mensaje nombra el primero y cuenta todos. */
-const MAX_CLASH_DETAILS = 20;
 /** Hasta dónde se puede saltear una fecha. */
 const SKIP_MAX_DAYS = 366;
 
@@ -67,7 +62,7 @@ export class RecurringBookingsService {
       .getRepository(Court)
       .findOne({ where: { id: dto.courtId, clubId: club.id }, relations: { priceRules: true } });
     if (!court) throw notFound('No encontramos esa cancha.');
-    if (!court.active) throw error(HttpStatus.UNPROCESSABLE_ENTITY, 'COURT_INACTIVE', 'Esa cancha está desactivada.');
+    if (!court.active) throw courtInactive();
     const rule = this.ruleFrom(club, court, dto, now);
     this.assertOpen(club, court, rule);
 
@@ -77,12 +72,7 @@ export class RecurringBookingsService {
       // Doble toque: el otro pedido la guardó mientras este esperaba el lock.
       if (await this.alreadyCreated(club, dto.id, em)) return false;
       const clashes = await findClashes(em, court.id, rule, club.timezone, this.availability.today(club, now), now);
-      if (clashes.length > 0) {
-        throw new ApiError(HttpStatus.CONFLICT, 'RECURRING_CLASH', clashMessage(clashes, club.timezone), {
-          clashes: clashes.slice(0, MAX_CLASH_DETAILS),
-          total: clashes.length,
-        });
-      }
+      if (clashes.length > 0) throw clashError(clashes, club.timezone);
       const customer = await this.customers.upsertByPhone(
         club.id,
         dto.customerName,
@@ -200,19 +190,13 @@ export class RecurringBookingsService {
     if (endsOn && endsOn < startsOn)
       throw error(HttpStatus.BAD_REQUEST, 'BAD_RANGE', 'La fecha de fin tiene que ser después de la de inicio.');
     const durationMinutes = dto.durationMinutes ?? court.slotMinutes;
-    if (durationMinutes % 15 !== 0)
-      throw error(HttpStatus.BAD_REQUEST, 'BAD_RANGE', 'La duración tiene que ser de 15 minutos o múltiplos.');
+    if (durationMinutes % 15 !== 0) throw badDuration();
     return { dayOfWeek: dto.dayOfWeek, startMinute: dto.startMinute, durationMinutes, startsOn, endsOn };
   }
 
   /** Que haya alguna fecha y que el turno caiga entero dentro del horario (contempla franjas que cruzan la medianoche). */
   private assertOpen(club: Club, court: Court, rule: RecurringRule) {
-    if (occurrencesBetween(rule, rule.startsOn, 7, club.timezone).length === 0)
-      throw error(
-        HttpStatus.UNPROCESSABLE_ENTITY,
-        'NO_DATES',
-        `No hay ningún ${DAYS[rule.dayOfWeek]} entre esas fechas.`,
-      );
+    assertHasDates(rule, rule.startsOn, club.timezone);
     assertFitsSchedule(court.priceRules, rule);
   }
 
