@@ -43,6 +43,7 @@ export class PublicBookingsService {
       ? null
       : (await this.availability.findOffered(club, requested.id, input.startsAt, now))?.price;
     let firstError: ApiError | null = null;
+    // shortcut: cada intento recalcula el día de todas las canchas; con pocas canchas por club no pesa, calcularlo una vez si crece.
     for (const court of candidates) {
       try {
         // Chequeo previo solo para dar un buen mensaje; la garantía real es la constraint.
@@ -71,6 +72,7 @@ export class PublicBookingsService {
   }
 
   private async insert(club: Club, court: Court, slot: Slot, input: CreatePublicBookingInput, now: Date) {
+    // Después de validar el horario (no se crean clientes por pedidos inválidos); si se reintenta, es idempotente.
     const customer = await this.customers.upsertByPhone(club.id, input.name, input.phone, { overwriteName: false });
 
     const { token, hash } = generateManageToken();
