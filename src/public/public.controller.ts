@@ -48,6 +48,7 @@ export class PublicController {
       timezone: club.timezone,
       cancellationHours: club.cancellationHours,
       bookingWindowDays: club.bookingWindowDays,
+      playersChooseCourt: club.playersChooseCourt,
       today: this.availability.today(club),
       sports,
       courts: courts.map((c) => {

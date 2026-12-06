@@ -24,13 +24,16 @@ export function publicBookingView(b: Booking) {
     approvedAt: b.approvedAt?.toISOString() ?? null,
     /** Pidió este horario todas las semanas: pendiente, aprobado (ya es turno fijo) o no aprobado. */
     recurringRequest: recurringRequestOf(b),
-    court: { id: b.court.id, name: b.court.name, sportCode: b.court.sportCode },
+    // sportName: lo que ve el jugador cuando el club no deja elegir cancha ("Fútbol 5" en vez de "Cancha 2").
+    court: { id: b.court.id, name: b.court.name, sportCode: b.court.sportCode, sportName: b.court.sport.name },
     club: {
       name: b.club.name,
       slug: b.club.slug,
       address: b.club.address,
       phone: b.club.phone,
       timezone: b.club.timezone,
+      // Sin elección, el jugador ve el deporte y no la cancha: el club acomoda a cada uno donde quiere.
+      playersChooseCourt: b.club.playersChooseCourt,
     },
   };
 }
