@@ -1,0 +1,132 @@
+/**
+ * "Empezó": la hora real de inicio del turno se guarda, se corrige y se deshace. Es informativa (no mueve el turno)
+ * y cuenta como "vino": con ella no se marca "no vino".
+ */
+import 'dotenv/config';
+import type { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { DataSource } from 'typeorm';
+import { AppModule } from '@/app.module';
+import { Booking } from '@/bookings/booking.entity';
+import { BookingOutcomesService } from '@/bookings/booking-outcomes.service';
+import { panelBookingView } from '@/bookings/booking.views';
+import { Club } from '@/clubs/club.entity';
+import { Court } from '@/courts/court.entity';
+import { CustomersService } from '@/customers/customers.service';
+
+const SLUGS = ['test-int-empezo', 'test-int-empezo-otro'];
+
+describe('Empezó: hora real de inicio (Postgres)', () => {
+  let app: INestApplication;
+  let ds: DataSource;
+  let outcomes: BookingOutcomesService;
+  let club: Club;
+  let otherClub: Club;
+  let court: Court;
+  let seq = 0;
+  // Turno de 21:00 a 22:00 del martes 2/12/2026 (hora argentina).
+  const startsAt = new Date('2026-12-02T21:00:00-03:00');
+  const endsAt = new Date('2026-12-02T22:00:00-03:00');
+  const t = (hhmm: string) => new Date(`2026-12-02T${hhmm}:00-03:00`);
+
+  async function booking(patch: Partial<Booking> = {}) {
+    const customer = await app
+      .get(CustomersService)
+      .upsertByPhone(club.id, 'Martín Gómez', `11 63${String(++seq).padStart(2, '0')}-0000`, { overwriteName: false });
+    // Cada turno en su propio día para no chocar con la constraint de solapamiento.
+    const shift = seq * 24 * 3600_000;
+    const b = await ds.getRepository(Booking).save({
+      clubId: club.id,
+      courtId: court.id,
+      customerId: customer.id,
+      startsAt: new Date(startsAt.getTime() + shift),
+      endsAt: new Date(endsAt.getTime() + shift),
+      price: 30000,
+      kind: 'booking',
+      source: 'web',
+      status: 'confirmed',
+      ...patch,
+    });
+    return { b, shift, at: (hhmm: string) => new Date(t(hhmm).getTime() + shift) };
+  }
+
+  beforeAll(async () => {
+    const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    app = mod.createNestApplication();
+    await app.init();
+    ds = app.get(DataSource);
+    outcomes = app.get(BookingOutcomesService);
+    for (const slug of SLUGS) await ds.getRepository(Club).delete({ slug });
+    const repo = ds.getRepository(Club);
+    club = await repo.save({ name: 'Club Empezó', slug: SLUGS[0], address: '-', city: '-', lifecycle: 'pilot' });
+    otherClub = await repo.save({ name: 'Otro', slug: SLUGS[1], address: '-', city: '-', lifecycle: 'pilot' });
+    court = await ds.getRepository(Court).save({ clubId: club.id, name: 'C1', sportCode: 'futbol5', slotMinutes: 60 });
+  });
+
+  afterAll(async () => {
+    for (const slug of SLUGS) await ds.getRepository(Club).delete({ slug });
+    await app.close();
+  });
+
+  it('"Empezó" a las 21:12 guarda esa hora y no mueve el turno reservado', async () => {
+    const { b, at } = await booking();
+    const started = await outcomes.start(club, b.id, undefined, at('21:12'));
+    expect(started.startedAt).toEqual(at('21:12'));
+    const saved = await ds.getRepository(Booking).findOneByOrFail({ id: b.id });
+    expect({ startsAt: saved.startsAt, endsAt: saved.endsAt, startedAt: saved.startedAt }).toEqual({
+      startsAt: b.startsAt,
+      endsAt: b.endsAt,
+      startedAt: at('21:12'),
+    });
+    expect(panelBookingView(saved).startedAt).toBe(at('21:12').toISOString());
+  });
+
+  it('se corrige la hora ("empezaron hace 10 min") y se deshace', async () => {
+    const { b, at } = await booking();
+    await outcomes.start(club, b.id, undefined, at('21:35'));
+    const fixed = await outcomes.start(club, b.id, at('21:25'), at('21:36'));
+    expect(fixed.startedAt).toEqual(at('21:25'));
+    const undone = await outcomes.unstart(club, b.id);
+    expect(undone.startedAt).toBeNull();
+  });
+
+  it.each([
+    ['más de 15 min antes del turno', undefined, '20:40'],
+    ['una hora de inicio en el futuro', '21:30', '21:20'],
+    ['una hora anterior a 15 min antes del turno', '20:30', '21:10'],
+    ['un turno que ya terminó', '22:00', '22:05'],
+  ])('rechaza %s', async (_, startedAt, now) => {
+    const { b, at } = await booking();
+    await expect(outcomes.start(club, b.id, startedAt ? at(startedAt) : undefined, at(now))).rejects.toMatchObject({
+      response: { code: 'INVALID_STARTED_AT', statusCode: 422 },
+    });
+  });
+
+  it('acepta una hora apenas adelantada (reloj del celular) y guarda "ahora"', async () => {
+    const { b, at } = await booking();
+    const now = at('21:10');
+    const started = await outcomes.start(club, b.id, new Date(now.getTime() + 30_000), now);
+    expect(started.startedAt).toEqual(now);
+  });
+
+  it('no se empieza un turno cancelado ni de otro club', async () => {
+    const { b, at } = await booking({ status: 'cancelled', cancelledAt: new Date(), cancelledBy: 'club' });
+    await expect(outcomes.start(club, b.id, undefined, at('21:05'))).rejects.toMatchObject({
+      response: { code: 'NOT_ACTIVE' },
+    });
+    const { b: b2, at: at2 } = await booking();
+    await expect(outcomes.start(otherClub, b2.id, undefined, at2('21:05'))).rejects.toMatchObject({
+      response: { code: 'NOT_FOUND' },
+    });
+  });
+
+  it('"Empezó" cuenta como "vino": no se puede marcar "no vino" hasta deshacerlo', async () => {
+    const { b, at } = await booking();
+    await outcomes.start(club, b.id, undefined, at('21:05'));
+    await expect(outcomes.markNoShow(club, b.id, at('21:40'))).rejects.toMatchObject({
+      response: { code: 'ALREADY_STARTED', statusCode: 409 },
+    });
+    await outcomes.unstart(club, b.id);
+    await expect(outcomes.markNoShow(club, b.id, at('21:40'))).resolves.toMatchObject({ status: 'no_show' });
+  });
+});

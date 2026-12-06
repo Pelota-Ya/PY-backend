@@ -1,6 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { DataSource, EntityManager, In, MoreThan } from 'typeorm';
+import { DataSource, EntityManager, type FindOptionsWhere, In, IsNull, MoreThan } from 'typeorm';
 import type { Club } from '@/clubs/club.entity';
 import { ApiError, notFound } from '@/common/api-error';
 import { CustomerTrustService } from '@/customers/customer-trust.service';
@@ -9,11 +9,25 @@ import { Booking, type BookingStatus } from './booking.entity';
 /** "No vino" solo se puede marcar en un turno que ya empezó y de hasta 7 días atrás. */
 export const NO_SHOW_MAX_AGE_DAYS = 7;
 
+/** "Empezó" se puede marcar desde 15 min antes del turno (llegaron temprano y la cancha estaba libre). */
+export const START_EARLY_MINUTES = 15;
+/** Tolerancia para el reloj del celular del encargado: una hora "de ahora" que llega un poco adelantada se acepta. */
+const CLOCK_SKEW_MS = 60_000;
+
+const invalidStart = (message: string) => new ApiError(HttpStatus.UNPROCESSABLE_ENTITY, 'INVALID_STARTED_AT', message);
+
 const notActive = () =>
   new ApiError(HttpStatus.CONFLICT, 'NOT_ACTIVE', 'Este turno cambió de estado. Actualizá la agenda.');
 
+const alreadyStarted = () =>
+  new ApiError(
+    HttpStatus.CONFLICT,
+    'ALREADY_STARTED',
+    'Ya marcaron que empezó. Deshacé "Empezó" para marcar "no vino".',
+  );
+
 /**
- * Lo que el encargado decide sobre un turno: si el jugador vino o no, y si aprueba una reserva pendiente.
+ * Lo que el encargado decide sobre un turno: si empezó, si el jugador vino o no, y si aprueba una reserva pendiente.
  * Todas las transiciones son condicionales (UPDATE … WHERE status = …): dos encargados a la vez no se pisan.
  */
 @Injectable()
@@ -32,6 +46,7 @@ export class BookingOutcomesService {
     if (b.startsAt > now) {
       throw new ApiError(HttpStatus.UNPROCESSABLE_ENTITY, 'NOT_STARTED', 'Todavía no empezó el turno.');
     }
+    if (b.startedAt) throw alreadyStarted();
     if (now.getTime() - b.startsAt.getTime() > NO_SHOW_MAX_AGE_DAYS * 24 * 3600_000) {
       throw new ApiError(
         HttpStatus.UNPROCESSABLE_ENTITY,
@@ -43,7 +58,15 @@ export class BookingOutcomesService {
     // Mismo lock que la reserva web del número: no se cruza con una reserva que se está creando con el nivel viejo.
     return this.ds.transaction(async (em) => {
       await this.trust.lock(em, club.id, customerId);
-      return this.transition(em, club, b.id, ['confirmed', 'completed'], { status: 'no_show', noShowAt: now });
+      return this.transition(
+        em,
+        club,
+        b.id,
+        ['confirmed', 'completed'],
+        { status: 'no_show', noShowAt: now },
+        // Si otro encargado marcó "Empezó" mientras tanto, no se pisa.
+        { startedAt: IsNull() },
+      );
     });
   }
 
@@ -56,6 +79,36 @@ export class BookingOutcomesService {
     return this.transition(this.ds.manager, club, bookingId, ['no_show'], { status: 'completed', noShowAt: null });
   }
 
+  /**
+   * "Empezó": guarda la hora real de inicio (sin hora = ahora). Sirve también para corregirla. Tiene que estar entre
+   * 15 min antes del turno y ahora, sin pasar el fin del turno reservado. Cuenta como "vino".
+   */
+  async start(club: Club, bookingId: string, startedAt: Date | undefined, now = new Date()) {
+    const b = await this.find(this.ds.manager, club, bookingId);
+    if (b.kind !== 'booking') {
+      throw new ApiError(HttpStatus.BAD_REQUEST, 'NOT_A_BOOKING', 'Los bloqueos no se empiezan.');
+    }
+    const at = startedAt ?? now;
+    if (at.getTime() > now.getTime() + CLOCK_SKEW_MS)
+      throw invalidStart('La hora de inicio no puede ser en el futuro.');
+    if (at.getTime() < b.startsAt.getTime() - START_EARLY_MINUTES * 60_000) {
+      throw invalidStart(
+        startedAt
+          ? `No puede haber empezado más de ${START_EARLY_MINUTES} min antes del turno.`
+          : `Todavía falta más de ${START_EARLY_MINUTES} min para este turno.`,
+      );
+    }
+    if (at >= b.endsAt) throw invalidStart('Ese turno ya terminó.');
+    const value = at > now ? now : at;
+    return this.transition(this.ds.manager, club, b.id, ['confirmed', 'completed'], { startedAt: value });
+  }
+
+  /** Deshace "Empezó" (se tocó por error): el turno vuelve a esperar y se puede marcar "no vino". */
+  async unstart(club: Club, bookingId: string) {
+    await this.find(this.ds.manager, club, bookingId);
+    return this.transition(this.ds.manager, club, bookingId, ['confirmed', 'completed'], { startedAt: null });
+  }
+
   /** Se puede aprobar mientras el turno no empezó (aunque haya pasado el plazo, si el job todavía no la canceló). */
   async approve(club: Club, userId: string, bookingId: string, now = new Date()) {
     await this.find(this.ds.manager, club, bookingId);
@@ -65,7 +118,7 @@ export class BookingOutcomesService {
       bookingId,
       ['pending_approval'],
       { status: 'confirmed', approvedAt: now, approvedByUserId: userId },
-      now,
+      { startsAt: MoreThan(now) },
     );
   }
 
@@ -84,17 +137,17 @@ export class BookingOutcomesService {
     return b;
   }
 
-  /** UPDATE condicional al estado (y, si se pasa `notStartedAt`, a que el turno no haya empezado). */
+  /** UPDATE condicional al estado (y a `extra`, por ejemplo que el turno no haya empezado). */
   private async transition(
     em: EntityManager,
     club: Club,
     id: string,
     from: BookingStatus[],
     patch: Partial<Booking>,
-    notStartedAt?: Date,
+    extra: FindOptionsWhere<Booking> = {},
   ) {
     const repo = em.getRepository(Booking);
-    const where = { id, clubId: club.id, status: In(from), ...(notStartedAt && { startsAt: MoreThan(notStartedAt) }) };
+    const where = { ...extra, id, clubId: club.id, status: In(from) };
     const r = await repo.update(where, patch);
     if (r.affected !== 1) throw notActive();
     return repo.findOneOrFail({ where: { id }, relations: { customer: true } });

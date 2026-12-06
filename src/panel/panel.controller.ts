@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
 import { ClubAccessGuard } from '@/auth/club-access.guard';
 import { CurrentUser } from '@/auth/decorators';
 import type { Booking } from '@/bookings/booking.entity';
@@ -9,7 +9,7 @@ import type { Club } from '@/clubs/club.entity';
 import { ClubsService, webBookingSettingsOf } from '@/clubs/clubs.service';
 import { CustomerTrustService } from '@/customers/customer-trust.service';
 import { User } from '@/users/user.entity';
-import { AgendaQueryDto, CreateManualBookingDto } from './panel.dto';
+import { AgendaQueryDto, CreateManualBookingDto, StartBookingDto } from './panel.dto';
 
 /** Panel del club. Toda ruta pasa por ClubAccessGuard (miembro del club o 404) y filtra por clubId. */
 @UseGuards(ClubAccessGuard)
@@ -111,6 +111,25 @@ export class PanelController {
   async attended(@Param('clubId', ParseUUIDPipe) clubId: string, @Param('bookingId', ParseUUIDPipe) bookingId: string) {
     const club = await this.clubs.getById(clubId);
     return (await this.views(club, [await this.outcomes.markAttended(club, bookingId)]))[0];
+  }
+
+  /** "Empezó": hora real de inicio (sin `startedAt` = ahora). También corrige la hora. Cuenta como "vino". */
+  @Post('bookings/:bookingId/start')
+  async start(
+    @Param('clubId', ParseUUIDPipe) clubId: string,
+    @Param('bookingId', ParseUUIDPipe) bookingId: string,
+    @Body() dto: StartBookingDto,
+  ) {
+    const club = await this.clubs.getById(clubId);
+    const startedAt = dto.startedAt ? new Date(dto.startedAt) : undefined;
+    return (await this.views(club, [await this.outcomes.start(club, bookingId, startedAt)]))[0];
+  }
+
+  /** Deshace "Empezó" (se tocó por error). */
+  @Delete('bookings/:bookingId/start')
+  async unstart(@Param('clubId', ParseUUIDPipe) clubId: string, @Param('bookingId', ParseUUIDPipe) bookingId: string) {
+    const club = await this.clubs.getById(clubId);
+    return (await this.views(club, [await this.outcomes.unstart(club, bookingId)]))[0];
   }
 
   @Post('bookings/:bookingId/approve')
