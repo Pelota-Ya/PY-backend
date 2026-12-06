@@ -134,7 +134,7 @@ export class AvailabilityService {
   }
 
   /** Slot ofrecido que empieza exactamente en `startsAt` (busca en la jornada del día y del anterior). */
-  private async findOffered(club: Club, courtId: string, startsAt: Date, now: Date): Promise<Slot | null> {
+  async findOffered(club: Club, courtId: string, startsAt: Date, now: Date): Promise<Slot | null> {
     const date = instantToLocalDate(startsAt, club.timezone);
     for (const d of [date, addLocalDays(date, -1)]) {
       const days = await this.day(club, d, { now });

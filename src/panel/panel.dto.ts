@@ -89,6 +89,11 @@ export class WebBookingSettingsDto {
   @IsBoolean()
   requireApprovalForNew!: boolean;
 
+  /** Opcional: un panel que todavía no lo conoce no lo manda y queda como está. */
+  @IsOptional()
+  @IsBoolean()
+  playersChooseCourt?: boolean;
+
   @IsInt()
   @Min(2, { message: 'La alerta necesita al menos 2 reservas.' })
   @Max(50)

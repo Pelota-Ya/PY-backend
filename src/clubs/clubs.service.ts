@@ -12,6 +12,7 @@ export interface WebBookingSettings {
   requireApprovalForNew: boolean;
   burstThreshold: number;
   burstWindowMinutes: number;
+  playersChooseCourt?: boolean;
 }
 
 export const webBookingSettingsOf = (c: Club): WebBookingSettings => ({
@@ -20,6 +21,7 @@ export const webBookingSettingsOf = (c: Club): WebBookingSettings => ({
   requireApprovalForNew: c.requireApprovalForNew,
   burstThreshold: c.burstThreshold,
   burstWindowMinutes: c.burstWindowMinutes,
+  playersChooseCourt: c.playersChooseCourt,
 });
 
 @Injectable()
@@ -63,6 +65,7 @@ export class ClubsService {
         requireApprovalForNew: s.requireApprovalForNew,
         burstThreshold: s.burstThreshold,
         burstWindowMinutes: s.burstWindowMinutes,
+        playersChooseCourt: s.playersChooseCourt,
       },
     );
     return webBookingSettingsOf(await this.getById(id));

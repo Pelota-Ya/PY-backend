@@ -55,6 +55,10 @@ export class Club extends BaseEntity {
   @Column({ type: 'boolean', default: false })
   requireApprovalForNew!: boolean;
 
+  /** El jugador elige la cancha al reservar por la web. Si no, la API asigna la primera libre (por orden). */
+  @Column({ type: 'boolean', default: false })
+  playersChooseCourt!: boolean;
+
   /** Alerta de ráfaga: cuántas reservas web de números nuevos… */
   @Column({ type: 'int', default: 4 })
   burstThreshold!: number;

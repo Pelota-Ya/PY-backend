@@ -29,6 +29,8 @@ export function publicBookingView(b: Booking) {
       address: b.club.address,
       phone: b.club.phone,
       timezone: b.club.timezone,
+      // Sin elección, el jugador ve el deporte y no la cancha: el club acomoda a cada uno donde quiere.
+      playersChooseCourt: b.club.playersChooseCourt,
     },
   };
 }
