@@ -13,8 +13,20 @@ import { RecurringConflict } from './recurring-conflict.entity';
 
 export const MATERIALIZE_DAYS = 28;
 
-/** La regla se dio de baja mientras se agendaba: se deja de agendar. */
-class RuleEnded extends Error {}
+/** La regla se dio de baja o se editó mientras se agendaba: se deja de agendar (la edición agenda las suyas). */
+class RuleChanged extends Error {}
+
+/** Si la regla guardada ya no es la que se está agendando (otra cancha, horario, cliente o precio). */
+const changed = (live: RecurringBooking, rule: RecurringBooking) =>
+  !live.active ||
+  live.courtId !== rule.courtId ||
+  live.dayOfWeek !== rule.dayOfWeek ||
+  live.startMinute !== rule.startMinute ||
+  live.durationMinutes !== rule.durationMinutes ||
+  live.customerId !== rule.customerId ||
+  live.price !== rule.price ||
+  live.startsOn !== rule.startsOn ||
+  live.endsOn !== rule.endsOn;
 
 export interface MaterializeResult {
   created: number;
@@ -102,14 +114,14 @@ export class RecurringMaterializerService {
             recurringBookingId: rule.id,
           },
           rule.club.name,
-          // Lock compartido de la regla: si el club la dio de baja mientras tanto (end() toma el lock exclusivo), no se
-          // agenda nada más.
+          // Lock compartido de la regla: si el club la dio de baja o la editó mientras tanto (los dos toman el lock
+          // exclusivo), no se agenda nada más con los datos viejos.
           async (em) => {
             const live = await em.findOne(RecurringBooking, {
               where: { id: rule.id },
               lock: { mode: 'pessimistic_read' },
             });
-            if (!live?.active) throw new RuleEnded();
+            if (!live || changed(live, rule)) throw new RuleChanged();
           },
         );
         result.created++;
@@ -118,7 +130,7 @@ export class RecurringMaterializerService {
           .getRepository(RecurringConflict)
           .update({ recurringBookingId: rule.id, startsAt: occ.startsAt, resolved: false }, { resolved: true });
       } catch (e) {
-        if (e instanceof RuleEnded) return;
+        if (e instanceof RuleChanged) return;
         if (isPgError(e, PG.UNIQUE_VIOLATION)) {
           result.alreadyExisted++;
         } else if (e instanceof HttpException && e.getStatus() === (HttpStatus.CONFLICT as number)) {
