@@ -84,6 +84,7 @@ export class PublicController {
           endsAt: s.endsAt.toISOString(),
           price: s.price,
           available: s.available,
+          unavailable: s.unavailable,
         })),
       })),
     };
