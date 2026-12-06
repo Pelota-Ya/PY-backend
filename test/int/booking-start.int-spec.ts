@@ -81,6 +81,13 @@ describe('Empezó: hora real de inicio (Postgres)', () => {
     expect(panelBookingView(saved).startedAt).toBe(at('21:12').toISOString());
   });
 
+  it('si dos encargados marcan "Empezó", queda la hora del primero', async () => {
+    const { b, at } = await booking();
+    await outcomes.start(club, b.id, undefined, at('21:02'));
+    const second = await outcomes.start(club, b.id, undefined, at('21:03'));
+    expect(second.startedAt).toEqual(at('21:02'));
+  });
+
   it('se corrige la hora ("empezaron hace 10 min") y se deshace', async () => {
     const { b, at } = await booking();
     await outcomes.start(club, b.id, undefined, at('21:35'));

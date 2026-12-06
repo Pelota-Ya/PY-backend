@@ -85,7 +85,7 @@ export class BookingOutcomesService {
   }
 
   /**
-   * "Empezó": guarda la hora real de inicio (sin hora = ahora). Sirve también para corregirla. Tiene que estar entre
+   * "Empezó": guarda la hora real de inicio (sin hora = ahora; si ya estaba marcado, no la cambia). Con hora la corrige. Tiene que estar entre
    * 15 min antes del turno y ahora, sin pasar el fin del turno reservado. Cuenta como "vino".
    */
   async start(club: Club, bookingId: string, startedAt: Date | undefined, now = new Date()) {
@@ -100,6 +100,10 @@ export class BookingOutcomesService {
         'TOO_OLD',
         `Solo se puede marcar "Empezó" hasta ${NO_SHOW_MAX_AGE_DAYS} días después del turno.`,
       );
+    }
+    // Sin hora y ya empezado: otro encargado lo marcó antes (su agenda estaba al día). No se pisa su hora.
+    if (!startedAt && b.startedAt && (b.status === 'confirmed' || b.status === 'completed')) {
+      return this.ds.getRepository(Booking).findOneOrFail({ where: { id: b.id }, relations: { customer: true } });
     }
     const at = startedAt ?? now;
     if (at.getTime() > now.getTime() + CLOCK_SKEW_MS)
