@@ -12,7 +12,11 @@ export interface WebBookingSettings {
   requireApprovalForNew: boolean;
   burstThreshold: number;
   burstWindowMinutes: number;
+  playersChooseCourt: boolean;
 }
+
+/** Lo que manda el panel: un panel viejo todavía no manda `playersChooseCourt` (queda como está). */
+export type WebBookingSettingsInput = Omit<WebBookingSettings, 'playersChooseCourt'> & { playersChooseCourt?: boolean };
 
 export const webBookingSettingsOf = (c: Club): WebBookingSettings => ({
   maxActiveNew: c.maxActiveBookingsNew,
@@ -20,6 +24,7 @@ export const webBookingSettingsOf = (c: Club): WebBookingSettings => ({
   requireApprovalForNew: c.requireApprovalForNew,
   burstThreshold: c.burstThreshold,
   burstWindowMinutes: c.burstWindowMinutes,
+  playersChooseCourt: c.playersChooseCourt,
 });
 
 @Injectable()
@@ -47,7 +52,7 @@ export class ClubsService {
   }
 
   /** Ajustes del freno al acaparamiento. Solo el dueño (lo controla el guard de la ruta). */
-  async updateWebBookingSettings(id: string, s: WebBookingSettings): Promise<WebBookingSettings> {
+  async updateWebBookingSettings(id: string, s: WebBookingSettingsInput): Promise<WebBookingSettings> {
     if (s.maxActiveNew > s.maxActiveKnown) {
       throw new ApiError(
         HttpStatus.BAD_REQUEST,
@@ -63,6 +68,7 @@ export class ClubsService {
         requireApprovalForNew: s.requireApprovalForNew,
         burstThreshold: s.burstThreshold,
         burstWindowMinutes: s.burstWindowMinutes,
+        playersChooseCourt: s.playersChooseCourt,
       },
     );
     return webBookingSettingsOf(await this.getById(id));
