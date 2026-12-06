@@ -58,6 +58,8 @@ export function panelBookingView(b: Booking, trust?: Map<string, CustomerTrust>)
     recurringBookingId: b.recurringBookingId,
     customerTier: b.customerTier,
     approvedAt: b.approvedAt?.toISOString() ?? null,
+    /** Hora real en que empezaron a jugar (null si el encargado no marcó "Empezó"). */
+    startedAt: b.startedAt?.toISOString() ?? null,
     cancelReason: b.cancelReason,
     /** El jugador pidió este horario todas las semanas (solo reservas web). */
     recurringRequest: recurringRequestOf(b),

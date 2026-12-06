@@ -25,6 +25,14 @@ export class AgendaQueryDto {
 
 const tz = /(Z|[+-]\d{2}:\d{2})$/;
 
+/** "Empezó": sin hora = ahora. Con hora, corrige cuándo empezaron ("hace 10 min", "a la hora"). */
+export class StartBookingDto {
+  @IsOptional()
+  @IsISO8601({ strict: true })
+  @Matches(tz, { message: 'El horario tiene que incluir la zona horaria.' })
+  startedAt?: string;
+}
+
 export class CreateManualBookingDto {
   @IsIn(['booking', 'block'])
   kind!: 'booking' | 'block';

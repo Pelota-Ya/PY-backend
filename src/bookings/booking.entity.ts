@@ -102,6 +102,13 @@ export class Booking extends BaseEntity {
   @Column({ type: 'timestamptz', nullable: true })
   noShowAt!: Date | null;
 
+  /**
+   * Hora real en que empezaron a jugar (el encargado tocó "Empezó"). Informativa: el turno sigue ocupando
+   * [startsAt, endsAt) y el contador del panel dura endsAt − startsAt desde acá. Con valor, ya no se marca "no vino".
+   */
+  @Column({ type: 'timestamptz', nullable: true })
+  startedAt!: Date | null;
+
   @Column({ type: 'varchar', nullable: true })
   cancelReason!: 'approval_expired' | null;
 
