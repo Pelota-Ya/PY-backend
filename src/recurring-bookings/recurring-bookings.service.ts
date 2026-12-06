@@ -2,15 +2,14 @@ import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, type EntityManager, In, IsNull, MoreThan } from 'typeorm';
 import { AvailabilityService } from '@/availability/availability.service';
-import { addLocalDays, isValidLocalDate } from '@/availability/core/local-time';
+import { isValidLocalDate } from '@/availability/core/local-time';
 import { ACTIVE_STATUSES, Booking } from '@/bookings/booking.entity';
-import { cancelIfActive, insertBooking } from '@/bookings/booking-insert';
 import type { Club } from '@/clubs/club.entity';
-import { ApiError, isPgError, notFound, PG } from '@/common/api-error';
+import { ApiError, notFound } from '@/common/api-error';
 import { Court } from '@/courts/court.entity';
 import { CustomersService } from '@/customers/customers.service';
 import { assertFitsSchedule, assertHasDates } from './assert-fits-schedule';
-import { occurrencesBetween, type RecurringRule } from './occurrences';
+import type { RecurringRule } from './occurrences';
 import { findClashes } from './recurring-clash-finder';
 import type { CreateRecurringBookingDto } from './recurring-bookings.dto';
 import { RecurringBooking } from './recurring-booking.entity';
@@ -22,11 +21,9 @@ import { RecurringMaterializerService } from './recurring-materializer.service';
 const error = (status: HttpStatus, code: string, message: string) => new ApiError(status, code, message);
 const idTaken = () =>
   error(HttpStatus.CONFLICT, 'ID_TAKEN', 'No se pudo guardar el turno fijo. Cerrá el formulario y cargalo de nuevo.');
-/** Hasta dónde se puede saltear una fecha. */
-const SKIP_MAX_DAYS = 366;
 
 /**
- * Alta, baja y fechas salteadas de turnos fijos desde el panel. No hay "pausa": para vacaciones se saltean fechas.
+ * Alta y baja de turnos fijos desde el panel (las fechas salteadas, en RecurringDatesService). No hay "pausa": para vacaciones se saltean fechas.
  * Un turno fijo nunca se crea si alguna de sus fechas futuras choca con otro turno fijo, una reserva o un bloqueo.
  */
 @Injectable()
@@ -145,34 +142,6 @@ export class RecurringBookingsService {
     return { recurringBooking: await this.one(club, id, now), cancelledCount: cancelled };
   }
 
-  /**
-   * Saltea una fecha ("este martes no vienen"). Si ya estaba agendada se cancela; si todavía no, se guarda cancelada
-   * para que el job no la cree. Si esa fecha tenía un aviso de choque, queda resuelto.
-   */
-  async skip(club: Club, id: string, date: string, now = new Date()) {
-    if (!isValidLocalDate(date)) throw error(HttpStatus.BAD_REQUEST, 'BAD_DATE', 'La fecha no es válida.');
-    const rule = await this.ds.getRepository(RecurringBooking).findOneBy({ id, clubId: club.id });
-    if (!rule) throw ruleNotFound();
-    if (!rule.active) throw notActive();
-    const [occ] = occurrencesBetween(rule, date, 1, club.timezone);
-    if (!occ)
-      throw error(HttpStatus.UNPROCESSABLE_ENTITY, 'NOT_AN_OCCURRENCE', 'Ese día no le toca a este turno fijo.');
-    if (occ.startsAt <= now) throw error(HttpStatus.UNPROCESSABLE_ENTITY, 'PAST_DATE', 'Esa fecha ya pasó.');
-    if (date > addLocalDays(this.availability.today(club, now), SKIP_MAX_DAYS))
-      throw error(HttpStatus.UNPROCESSABLE_ENTITY, 'TOO_FAR', 'Se pueden saltear fechas de hasta un año adelante.');
-
-    const existing = await this.ds.getRepository(Booking).findOneBy({ recurringBookingId: id, startsAt: occ.startsAt });
-    if (existing && ACTIVE_STATUSES.includes(existing.status)) {
-      await cancelIfActive(this.ds, existing.id, 'club', now);
-    } else if (!existing) {
-      await this.insertSkipped(club, rule, occ.startsAt, occ.endsAt, now);
-    }
-    await this.ds
-      .getRepository(RecurringConflict)
-      .update({ recurringBookingId: id, startsAt: occ.startsAt }, { resolved: true });
-    return this.one(club, id, now);
-  }
-
   /** El encargado ya resolvió el choque (llamó al cliente, lo pasó a otra cancha): deja de verse en la agenda. */
   async resolveConflict(club: Club, conflictId: string) {
     const r = await this.ds
@@ -205,34 +174,6 @@ export class RecurringBookingsService {
   private assertOpen(club: Club, court: Court, rule: RecurringRule) {
     assertHasDates(rule, rule.startsOn, club.timezone);
     assertFitsSchedule(court.priceRules, rule);
-  }
-
-  private async insertSkipped(club: Club, rule: RecurringBooking, startsAt: Date, endsAt: Date, now: Date) {
-    try {
-      await insertBooking(
-        this.ds,
-        {
-          clubId: club.id,
-          courtId: rule.courtId,
-          customerId: rule.customerId,
-          startsAt,
-          endsAt,
-          price: rule.price,
-          kind: 'booking',
-          source: 'recurring',
-          status: 'cancelled',
-          cancelledAt: now,
-          cancelledBy: 'club',
-          recurringBookingId: rule.id,
-        },
-        club.name,
-      );
-    } catch (e) {
-      // El job la creó justo ahora: se cancela esa.
-      if (!isPgError(e, PG.UNIQUE_VIOLATION)) throw e;
-      const created = await this.ds.getRepository(Booking).findOneByOrFail({ recurringBookingId: rule.id, startsAt });
-      if (ACTIVE_STATUSES.includes(created.status)) await cancelIfActive(this.ds, created.id, 'club', now);
-    }
   }
 
   /** Vista del panel de un turno fijo del club (con sus próximas fechas). */
