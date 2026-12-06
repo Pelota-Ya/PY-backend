@@ -20,6 +20,7 @@ import { Court } from '@/courts/court.entity';
 import { Customer } from '@/customers/customer.entity';
 import { PriceRule } from '@/courts/price-rule.entity';
 import { RecurringBooking } from '@/recurring-bookings/recurring-booking.entity';
+import { RecurringRequestsService } from '@/recurring-bookings/recurring-requests.service';
 import { User } from '@/users/user.entity';
 
 const TZ = 'America/Argentina/Buenos_Aires';
@@ -198,6 +199,68 @@ describe('Pedido de turno fijo desde la web', () => {
     expect(r.status).toBe(409);
     expect(r.body.code).toBe('CUSTOMER_BLOCKED');
     expect(await ds.getRepository(RecurringBooking).countBy({ customerId: booking.customerId! })).toBe(0);
+  });
+
+  it('las otras reservas del jugador en ese horario pasan a ser fechas del turno fijo, no un choque', async () => {
+    const phone = '11 6200-0001';
+    const create = (date: string) =>
+      app.get(PublicBookingsService).create(club, {
+        courtId: court.id,
+        startsAt: localToInstant(date, h(14), TZ),
+        name: 'Juan',
+        phone,
+        wantsRecurring: true,
+      });
+    const first = await create(day);
+    const second = await create(addLocalDays(day, 7));
+    const r = await as('staff').post(`${base()}/bookings/${first.booking.id}/recurring-request/approve`);
+    expect(r.status).toBe(201);
+    const ruleId = r.body.recurringBooking.id as string;
+    const next = await ds.getRepository(Booking).findOneByOrFail({ id: second.booking.id });
+    expect(next).toMatchObject({ recurringBookingId: ruleId, recurringRequest: 'approved', status: 'confirmed' });
+    const dates = await ds.getRepository(Booking).findBy({ recurringBookingId: ruleId });
+    expect(new Set(dates.map((d) => d.startsAt.getTime())).size).toBe(dates.length);
+  });
+
+  it('no se hace fijo si la cancha ya cierra antes de ese horario', async () => {
+    const { booking } = await book(22);
+    await ds.getRepository(PriceRule).update({ courtId: court.id }, { endMinute: h(22) });
+    try {
+      const r = await as('staff').post(`${base()}/bookings/${booking.id}/recurring-request/approve`);
+      expect(r.status).toBe(422);
+      expect(r.body.code).toBe('OUTSIDE_HOURS');
+    } finally {
+      await ds.getRepository(PriceRule).update({ courtId: court.id }, { endMinute: 0 });
+    }
+  });
+
+  it('dos "Hacerlo fijo" a la vez crean un solo turno fijo', async () => {
+    const { booking } = await book(16);
+    const path = `${base()}/bookings/${booking.id}/recurring-request/approve`;
+    const results = await Promise.all([as('staff').post(path), as('staff').post(path)]);
+    expect(results.map((x) => x.status).sort()).toEqual([201, 409]);
+    expect(await ds.getRepository(RecurringBooking).countBy({ clubId: club.id, startMinute: h(16) })).toBe(1);
+  });
+
+  it('aprobar mientras el jugador cancela no deja un estado a medias', async () => {
+    const { manageToken, booking } = await book(18);
+    const [approve] = await Promise.all([
+      as('staff').post(`${base()}/bookings/${booking.id}/recurring-request/approve`),
+      app.get(PublicBookingsService).cancelByToken(manageToken),
+    ]);
+    const rules = await ds.getRepository(RecurringBooking).countBy({ clubId: club.id, startMinute: h(18) });
+    expect(approve.status === 201 ? rules : approve.body.code).toBe(approve.status === 201 ? 1 : 'NOT_PENDING');
+    expect(approve.status === 201 || rules === 0).toBe(true);
+    expect((await ds.getRepository(Booking).findOneByOrFail({ id: booking.id })).status).toBe('cancelled');
+  });
+
+  it('un turno que ya empezó no se hace fijo', async () => {
+    const { booking } = await book(9);
+    const user = await ds.getRepository(User).findOneByOrFail({ email: mail('staff') });
+    const later = new Date(booking.startsAt.getTime() + 60_000);
+    await expect(app.get(RecurringRequestsService).approve(club, user.id, booking.id, later)).rejects.toMatchObject({
+      response: { code: 'NOT_PENDING' },
+    });
   });
 
   it('un pedido de otro club no se ve ni se toca', async () => {

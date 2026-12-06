@@ -8,8 +8,8 @@ import { cancelIfActive, insertBooking } from '@/bookings/booking-insert';
 import type { Club } from '@/clubs/club.entity';
 import { ApiError, isPgError, notFound, PG } from '@/common/api-error';
 import { Court } from '@/courts/court.entity';
-import { fitsSchedule } from '@/courts/core/schedule';
 import { CustomersService } from '@/customers/customers.service';
+import { assertFitsSchedule } from './assert-fits-schedule';
 import { clashMessage } from './core/clashes';
 import { occurrencesBetween, type RecurringRule } from './occurrences';
 import { findClashes } from './recurring-clash-finder';
@@ -205,10 +205,7 @@ export class RecurringBookingsService {
     return { dayOfWeek: dto.dayOfWeek, startMinute: dto.startMinute, durationMinutes, startsOn, endsOn };
   }
 
-  /**
-   * El turno tiene que caer entero dentro del horario de la cancha ese día, sin huecos en el medio (las franjas son
-   * semanales, así que alcanza con mirarlo una vez). Contempla las franjas que cruzan la medianoche.
-   */
+  /** Que haya alguna fecha y que el turno caiga entero dentro del horario (contempla franjas que cruzan la medianoche). */
   private assertOpen(club: Club, court: Court, rule: RecurringRule) {
     if (occurrencesBetween(rule, rule.startsOn, 7, club.timezone).length === 0)
       throw error(
@@ -216,13 +213,7 @@ export class RecurringBookingsService {
         'NO_DATES',
         `No hay ningún ${DAYS[rule.dayOfWeek]} entre esas fechas.`,
       );
-    if (!fitsSchedule(court.priceRules, rule.dayOfWeek, rule.startMinute, rule.durationMinutes)) {
-      throw error(
-        HttpStatus.UNPROCESSABLE_ENTITY,
-        'OUTSIDE_HOURS',
-        'La cancha está cerrada en ese horario. Revisá el día, la hora y la duración.',
-      );
-    }
+    assertFitsSchedule(court.priceRules, rule);
   }
 
   private async insertSkipped(club: Club, rule: RecurringBooking, startsAt: Date, endsAt: Date, now: Date) {

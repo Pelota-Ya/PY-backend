@@ -1,6 +1,6 @@
 import { localToInstant } from '@/availability/core/local-time';
 import { occurrencesBetween } from '../occurrences';
-import { ruleFromBooking } from './rule-from-booking';
+import { isOccurrenceOf, ruleFromBooking } from './rule-from-booking';
 
 const TZ = 'America/Argentina/Buenos_Aires';
 
@@ -28,5 +28,30 @@ describe('ruleFromBooking', () => {
     const endsAt = new Date(startsAt.getTime() + 90 * 60_000);
     const [first] = occurrencesBetween(ruleFromBooking({ startsAt, endsAt }, TZ), '2026-12-12', 7, TZ);
     expect([first.startsAt, first.endsAt]).toEqual([startsAt, endsAt]);
+  });
+
+  it('una reserva que termina a la medianoche dura lo que dice', () => {
+    const startsAt = localToInstant('2026-12-08', 23 * 60, TZ);
+    const rule = ruleFromBooking({ startsAt, endsAt: localToInstant('2026-12-09', 0, TZ) }, TZ);
+    expect(rule.durationMinutes).toBe(60);
+  });
+});
+
+describe('isOccurrenceOf', () => {
+  const at = (date: string, minute: number, minutes = 60) => ({
+    startsAt: localToInstant(date, minute, TZ),
+    endsAt: localToInstant(date, minute + minutes, TZ),
+  });
+  const rule = ruleFromBooking(at('2026-12-08', 21 * 60), TZ);
+
+  it('la misma hora otro martes es una fecha del turno fijo', () => {
+    expect(isOccurrenceOf(rule, at('2026-12-15', 21 * 60), TZ)).toBe(true);
+  });
+
+  it('otra hora, otra duración, otro día o antes de que empiece, no', () => {
+    expect(isOccurrenceOf(rule, at('2026-12-15', 20 * 60), TZ)).toBe(false);
+    expect(isOccurrenceOf(rule, at('2026-12-15', 21 * 60, 90), TZ)).toBe(false);
+    expect(isOccurrenceOf(rule, at('2026-12-16', 21 * 60), TZ)).toBe(false);
+    expect(isOccurrenceOf(rule, at('2026-12-01', 21 * 60), TZ)).toBe(false);
   });
 });
