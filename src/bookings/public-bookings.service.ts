@@ -117,7 +117,7 @@ export class PublicBookingsService {
   async findByToken(token: string, now = new Date()) {
     const b = await this.bookings.findOne({
       where: { manageTokenHash: hashToken(token) },
-      relations: { court: true, club: true, customer: true },
+      relations: { court: { sport: true }, club: true, customer: true },
     });
     if (!b || now.getTime() > b.endsAt.getTime() + TOKEN_TTL_AFTER_END_MS)
       throw notFound('No encontramos esa reserva.');
@@ -142,6 +142,9 @@ export class PublicBookingsService {
   }
 
   private loadView(id: string) {
-    return this.bookings.findOneOrFail({ where: { id }, relations: { court: true, club: true, customer: true } });
+    return this.bookings.findOneOrFail({
+      where: { id },
+      relations: { court: { sport: true }, club: true, customer: true },
+    });
   }
 }

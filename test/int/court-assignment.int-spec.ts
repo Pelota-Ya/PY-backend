@@ -8,6 +8,7 @@ import { Test } from '@nestjs/testing';
 import { DataSource } from 'typeorm';
 import { AppModule } from '@/app.module';
 import { localToInstant } from '@/availability/core/local-time';
+import { publicBookingView } from '@/bookings/booking.views';
 import { PublicBookingsService } from '@/bookings/public-bookings.service';
 import { Club } from '@/clubs/club.entity';
 import { ClubsService, webBookingSettingsOf } from '@/clubs/clubs.service';
@@ -69,6 +70,7 @@ describe('Asignación de cancha en reservas web', () => {
 
   it('sin elección, cae en la primera libre aunque pida otra', async () => {
     const r = await book(c2.id, 9);
+    expect(publicBookingView(r.booking).court.sportName).toBe('Fútbol 5');
     expect(r.booking.courtId).toBe(c1.id);
   });
 

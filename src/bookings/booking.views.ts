@@ -22,7 +22,8 @@ export function publicBookingView(b: Booking) {
         : null,
     /** Si el club la aprobó a mano (estaba pendiente): el jugador ve "El club confirmó tu turno". */
     approvedAt: b.approvedAt?.toISOString() ?? null,
-    court: { id: b.court.id, name: b.court.name, sportCode: b.court.sportCode },
+    // sportName: lo que ve el jugador cuando el club no deja elegir cancha ("Fútbol 5" en vez de "Cancha 2").
+    court: { id: b.court.id, name: b.court.name, sportCode: b.court.sportCode, sportName: b.court.sport.name },
     club: {
       name: b.club.name,
       slug: b.club.slug,
