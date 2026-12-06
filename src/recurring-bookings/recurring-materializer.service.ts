@@ -13,6 +13,9 @@ import { RecurringConflict } from './recurring-conflict.entity';
 
 export const MATERIALIZE_DAYS = 28;
 
+/** La regla se dio de baja mientras se agendaba: se deja de agendar. */
+class RuleEnded extends Error {}
+
 export interface MaterializeResult {
   created: number;
   alreadyExisted: number;
@@ -63,6 +66,13 @@ export class RecurringMaterializerService {
     return result;
   }
 
+  /** Agenda en el momento las fechas de un turno fijo recién creado (sin esperar al job de la noche). */
+  async materializeOne(rule: RecurringBooking, now = new Date()): Promise<MaterializeResult> {
+    const result: MaterializeResult = { created: 0, alreadyExisted: 0, conflicts: [], failedRules: [] };
+    await this.materializeRule(rule, now, result);
+    return result;
+  }
+
   private async materializeRule(rule: RecurringBooking, now: Date, result: MaterializeResult) {
     const tz = rule.club.timezone;
     for (const occ of occurrencesBetween(rule, instantToLocalDate(now, tz), MATERIALIZE_DAYS, tz)) {
@@ -92,9 +102,23 @@ export class RecurringMaterializerService {
             recurringBookingId: rule.id,
           },
           rule.club.name,
+          // Lock compartido de la regla: si el club la dio de baja mientras tanto (end() toma el lock exclusivo), no se
+          // agenda nada más.
+          async (em) => {
+            const live = await em.findOne(RecurringBooking, {
+              where: { id: rule.id },
+              lock: { mode: 'pessimistic_read' },
+            });
+            if (!live?.active) throw new RuleEnded();
+          },
         );
         result.created++;
+        // Si esa fecha había chocado antes (ej.: un bloqueo que después se borró), el aviso ya no corresponde.
+        await this.ds
+          .getRepository(RecurringConflict)
+          .update({ recurringBookingId: rule.id, startsAt: occ.startsAt, resolved: false }, { resolved: true });
       } catch (e) {
+        if (e instanceof RuleEnded) return;
         if (isPgError(e, PG.UNIQUE_VIOLATION)) {
           result.alreadyExisted++;
         } else if (e instanceof HttpException && e.getStatus() === (HttpStatus.CONFLICT as number)) {
