@@ -10,10 +10,17 @@ export const ADMIN_SESSION_COOKIE = 'cy_admin_session';
 export const ADMIN_SESSION_HOURS = 8;
 export const ADMIN_AUDIENCE = 'cy-admin';
 
+/** Pase entre la contraseña y el código del 2FA: 5 min, solo para /admin/auth/2fa/*. No abre ninguna ruta del admin. */
+export const ADMIN_2FA_COOKIE = 'cy_admin_2fa';
+export const ADMIN_2FA_AUDIENCE = 'cy-admin-2fa';
+export const ADMIN_2FA_MINUTES = 5;
+
 export interface SessionPayload {
   sub: string;
   /** Solo en sesiones del admin. */
   aud?: string;
+  /** Versión de sesión (solo admin): "Cerrar todas las sesiones" la sube y las viejas dejan de valer. */
+  sv?: number;
 }
 
 export interface AuthedRequest extends Request {

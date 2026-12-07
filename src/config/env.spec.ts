@@ -4,6 +4,7 @@ const TEST_KEY = '1x0000000000000000000000000000000AA';
 const base = {
   DATABASE_URL: 'postgres://u:p@localhost:5432/db',
   JWT_SECRET: 'x'.repeat(48),
+  TOTP_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64url'),
   CORS_ORIGINS: 'https://panel.canchaya.com.ar',
 };
 

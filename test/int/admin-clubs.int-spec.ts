@@ -19,6 +19,7 @@ import { Customer } from '@/customers/customer.entity';
 import { Booking } from '@/bookings/booking.entity';
 import { RecurringBooking } from '@/recurring-bookings/recurring-booking.entity';
 import { User } from '@/users/user.entity';
+import { adminLogin } from './admin-login';
 
 const PASSWORD = 'una-clave-de-prueba';
 const mail = (who: string) => `${who}@test-admin-clubs.test`;
@@ -77,7 +78,7 @@ describe('Admin: clubes', () => {
     for (const [who, platformRole] of Object.entries(roles)) {
       await ds.getRepository(User).save({ email: mail(who), name: who, passwordHash, platformRole });
     }
-    for (const who of ['boss', 'sales', 'support']) cookies[who] = (await login('/admin/auth/login', mail(who))).cookie;
+    for (const who of ['boss', 'sales', 'support']) cookies[who] = (await adminLogin(http, mail(who), PASSWORD)).cookie;
   });
 
   afterAll(async () => {
