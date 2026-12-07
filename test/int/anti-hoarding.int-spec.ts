@@ -423,7 +423,8 @@ describe('Freno al acaparamiento (Postgres)', () => {
       expect(alert?.count).toBe(3);
 
       const foreign = await book(newPhone(), at('2026-12-07', 15), otherClub, otherCourt.id);
-      const r = await burst.cancelBatch(club, [...ids, foreign.booking.id], new Date());
+      // Mismo "ahora" fijo que las reservas: con el reloj real, el 7/12 a las 15 ya pasó y no se cancela.
+      const r = await burst.cancelBatch(club, [...ids, foreign.booking.id], now);
       expect(r.cancelled).toBe(3);
       const repo = ds.getRepository(Booking);
       expect((await repo.findOneByOrFail({ id: foreign.booking.id })).status).toBe('confirmed');

@@ -161,7 +161,7 @@ describe('Panel: turnos fijos', () => {
     const r = await as('owner').post(`${base()}/recurring-bookings`, body({ startMinute: h(21) + 30 }));
     expect(r.status).toBe(409);
     expect(r.body.code).toBe('RECURRING_CLASH');
-    expect(r.body.message).toMatch(/^Choca con el turno fijo de Los del martes \(\w+ 21:00\)\.$/);
+    expect(r.body.message).toMatch(/^Choca con el turno fijo de Los del martes \(\p{L}+ 21:00\)\.$/u);
     expect(r.body.details.clashes).toHaveLength(1);
     expect(await ds.getRepository(RecurringBooking).countBy({ clubId: club.id })).toBe(1);
   });
@@ -179,7 +179,7 @@ describe('Panel: turnos fijos', () => {
     });
     const r = await as('owner').post(`${base()}/recurring-bookings`, body({ startMinute: h(19) }));
     expect(r.status).toBe(409);
-    expect(r.body.message).toMatch(/^Choca con el bloqueo del \w+ \d+\/\d+ de 18:00 a 20:00 \(Torneo\)\.$/);
+    expect(r.body.message).toMatch(/^Choca con el bloqueo del \p{L}+ \d+\/\d+ de 18:00 a 20:00 \(Torneo\)\.$/u);
     expect(r.body.details.clashes[0]).toMatchObject({ type: 'block', blockReason: 'Torneo' });
   });
 
