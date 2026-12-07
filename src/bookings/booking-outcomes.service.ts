@@ -1,6 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { DataSource, EntityManager, type FindOptionsWhere, In, IsNull, MoreThan } from 'typeorm';
+import { DataSource, EntityManager, type FindOptionsWhere, In, IsNull, MoreThan, Not } from 'typeorm';
 import type { Club } from '@/clubs/club.entity';
 import { ApiError, notFound } from '@/common/api-error';
 import { CustomerTrustService } from '@/customers/customer-trust.service';
@@ -116,6 +116,7 @@ export class BookingOutcomesService {
       );
     }
     if (at >= b.endsAt) throw invalidStart('Ese turno ya terminó.');
+    if (b.endedAt && at > b.endedAt) throw invalidStart('No puede haber empezado después de que terminó.');
     const value = at > now ? now : at;
     return this.transition(this.ds.manager, club, b.id, ['confirmed', 'completed'], { startedAt: value });
   }
@@ -123,7 +124,60 @@ export class BookingOutcomesService {
   /** Deshace "Empezó" (se tocó por error): el turno vuelve a esperar y se puede marcar "no vino". */
   async unstart(club: Club, bookingId: string) {
     await this.find(this.ds.manager, club, bookingId);
-    return this.transition(this.ds.manager, club, bookingId, ['confirmed', 'completed'], { startedAt: null });
+    return this.transition(this.ds.manager, club, bookingId, ['confirmed', 'completed'], {
+      startedAt: null,
+      endedAt: null,
+    });
+  }
+
+  /**
+   * "Terminó": se fueron y la cancha quedó libre. Solo un turno que empezó. Si ya estaba marcado, devuelve la hora
+   * guardada (dos encargados a la vez no se pisan). No cambia el turno reservado ni la disponibilidad.
+   */
+  async end(club: Club, bookingId: string, now = new Date()) {
+    const b = await this.find(this.ds.manager, club, bookingId);
+    if (b.kind !== 'booking') {
+      throw new ApiError(HttpStatus.BAD_REQUEST, 'NOT_A_BOOKING', 'Los bloqueos no se terminan.');
+    }
+    this.checkAge(b, now, 'Terminó');
+    try {
+      return await this.transition(
+        this.ds.manager,
+        club,
+        b.id,
+        ['confirmed', 'completed'],
+        { endedAt: b.startedAt && now < b.startedAt ? b.startedAt : now },
+        // Condiciones en el mismo UPDATE: si otro encargado deshizo "Empezó" o ya marcó "Terminó", no se pisa.
+        { startedAt: Not(IsNull()), endedAt: IsNull() },
+      );
+    } catch (e) {
+      const fresh = await this.find(this.ds.manager, club, b.id);
+      const active = fresh.status === 'confirmed' || fresh.status === 'completed';
+      if (active && fresh.endedAt)
+        return this.ds.getRepository(Booking).findOneOrFail({ where: { id: b.id }, relations: { customer: true } });
+      if (active && !fresh.startedAt) {
+        throw new ApiError(HttpStatus.CONFLICT, 'NOT_STARTED', 'Ese turno todavía no empezó: marcá "Empezó" primero.');
+      }
+      throw e;
+    }
+  }
+
+  /** Deshace "Terminó" (se tocó por error): el contador vuelve a verse. */
+  async unend(club: Club, bookingId: string, now = new Date()) {
+    const b = await this.find(this.ds.manager, club, bookingId);
+    this.checkAge(b, now, 'Terminó');
+    return this.transition(this.ds.manager, club, bookingId, ['confirmed', 'completed'], { endedAt: null });
+  }
+
+  /** Mismo tope que "no vino" y "Empezó": no se reescribe la historia de turnos viejos. */
+  private checkAge(b: Booking, now: Date, action: string) {
+    if (now.getTime() - b.startsAt.getTime() > NO_SHOW_MAX_AGE_DAYS * 24 * 3600_000) {
+      throw new ApiError(
+        HttpStatus.UNPROCESSABLE_ENTITY,
+        'TOO_OLD',
+        `Solo se puede marcar "${action}" hasta ${NO_SHOW_MAX_AGE_DAYS} días después del turno.`,
+      );
+    }
   }
 
   /** Se puede aprobar mientras el turno no empezó (aunque haya pasado el plazo, si el job todavía no la canceló). */

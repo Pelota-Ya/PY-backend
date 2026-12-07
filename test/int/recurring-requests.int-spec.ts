@@ -154,7 +154,7 @@ describe('Pedido de turno fijo desde la web', () => {
     const r = await as('staff').post(`${base()}/bookings/${booking.id}/recurring-request/approve`);
     expect(r.status).toBe(409);
     expect(r.body.code).toBe('RECURRING_CLASH');
-    expect(r.body.message).toMatch(/^Choca con el turno de Jugador \d+ del \w+ \d+\/\d+ a las 17:00\.$/);
+    expect(r.body.message).toMatch(/^Choca con el turno de Jugador \d+ del \p{L}+ \d+\/\d+ a las 17:00\.$/u);
     expect(await ds.getRepository(RecurringBooking).countBy({ clubId: club.id, startMinute: h(17) })).toBe(0);
     expect((await ds.getRepository(Booking).findOneByOrFail({ id: booking.id })).recurringRequest).toBe('pending');
   });
