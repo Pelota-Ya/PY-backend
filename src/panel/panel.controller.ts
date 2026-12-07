@@ -132,6 +132,20 @@ export class PanelController {
     return (await this.views(club, [await this.outcomes.unstart(club, bookingId)]))[0];
   }
 
+  /** "Terminó": se fueron y la cancha quedó libre (el panel deja de mostrar el contador en todos los dispositivos). */
+  @Post('bookings/:bookingId/end')
+  async end(@Param('clubId', ParseUUIDPipe) clubId: string, @Param('bookingId', ParseUUIDPipe) bookingId: string) {
+    const club = await this.clubs.getById(clubId);
+    return (await this.views(club, [await this.outcomes.end(club, bookingId)]))[0];
+  }
+
+  /** Deshace "Terminó" (se tocó por error). */
+  @Delete('bookings/:bookingId/end')
+  async unend(@Param('clubId', ParseUUIDPipe) clubId: string, @Param('bookingId', ParseUUIDPipe) bookingId: string) {
+    const club = await this.clubs.getById(clubId);
+    return (await this.views(club, [await this.outcomes.unend(club, bookingId)]))[0];
+  }
+
   @Post('bookings/:bookingId/approve')
   async approve(
     @Param('clubId', ParseUUIDPipe) clubId: string,

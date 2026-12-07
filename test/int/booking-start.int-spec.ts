@@ -181,4 +181,80 @@ describe('Empezó: hora real de inicio (Postgres)', () => {
     await outcomes.unstart(club, b.id);
     await expect(outcomes.markNoShow(club, b.id, at('21:40'))).resolves.toMatchObject({ status: 'no_show' });
   });
+  it('"Terminó" guarda la hora, no mueve el turno y el segundo encargado ve la del primero', async () => {
+    const { b, at } = await booking();
+    await outcomes.start(club, b.id, undefined, at('21:05'));
+    const ended = await outcomes.end(club, b.id, at('22:14'));
+    expect(ended.endedAt).toEqual(at('22:14'));
+    expect((await outcomes.end(club, b.id, at('22:20'))).endedAt).toEqual(at('22:14'));
+    const saved = await ds.getRepository(Booking).findOneByOrFail({ id: b.id });
+    expect({ startsAt: saved.startsAt, endsAt: saved.endsAt, status: saved.status }).toEqual({
+      startsAt: b.startsAt,
+      endsAt: b.endsAt,
+      status: 'confirmed',
+    });
+    expect(panelBookingView(saved).endedAt).toBe(at('22:14').toISOString());
+  });
+
+  it('"Terminó" se deshace, y deshacer "Empezó" también lo borra', async () => {
+    const { b, at } = await booking();
+    await outcomes.start(club, b.id, undefined, at('21:05'));
+    await outcomes.end(club, b.id, at('22:10'));
+    expect((await outcomes.unend(club, b.id)).endedAt).toBeNull();
+    await outcomes.end(club, b.id, at('22:10'));
+    const back = await outcomes.unstart(club, b.id);
+    expect({ startedAt: back.startedAt, endedAt: back.endedAt }).toEqual({ startedAt: null, endedAt: null });
+  });
+
+  it('no se termina un turno sin "Empezó", un bloqueo, uno cancelado ni uno de otro club', async () => {
+    const { b, at } = await booking();
+    await expect(outcomes.end(club, b.id, at('22:10'))).rejects.toMatchObject({
+      response: { code: 'NOT_STARTED', statusCode: 409 },
+    });
+    const { b: block } = await booking({ kind: 'block', customerId: null, blockReason: 'Lluvia', price: 0 });
+    await expect(outcomes.end(club, block.id, at('22:10'))).rejects.toMatchObject({
+      response: { code: 'NOT_A_BOOKING' },
+    });
+    const { b: gone, at: at2 } = await booking({
+      status: 'cancelled',
+      cancelledAt: new Date(),
+      cancelledBy: 'club',
+      startedAt: new Date(),
+    });
+    await expect(outcomes.end(club, gone.id, at2('22:10'))).rejects.toMatchObject({ response: { code: 'NOT_ACTIVE' } });
+    await outcomes.start(club, b.id, undefined, at('21:05'));
+    await expect(outcomes.end(otherClub, b.id, at('22:10'))).rejects.toMatchObject({ response: { code: 'NOT_FOUND' } });
+  });
+  it('si otro encargado deshace "Empezó" mientras se marca "Terminó", no queda un "Terminó" sin "Empezó"', async () => {
+    const { b, at } = await booking();
+    await outcomes.start(club, b.id, undefined, at('21:05'));
+    const stale = await ds.getRepository(Booking).findOneByOrFail({ id: b.id });
+    await outcomes.unstart(club, b.id);
+    // La lectura de end() ve todavía "Empezó" (la agenda de otro celular estaba vieja).
+    const spy = jest
+      .spyOn(outcomes as unknown as { find: () => Promise<Booking> }, 'find')
+      .mockResolvedValueOnce(stale);
+    try {
+      await expect(outcomes.end(club, b.id, at('22:10'))).rejects.toMatchObject({ response: { code: 'NOT_STARTED' } });
+    } finally {
+      spy.mockRestore();
+    }
+    expect((await ds.getRepository(Booking).findOneByOrFail({ id: b.id })).endedAt).toBeNull();
+  });
+
+  it('"Terminó" no vale en un turno de hace más de 7 días ni en uno cancelado, y "Empezó" no se corrige después del fin', async () => {
+    const { b, at } = await booking();
+    await outcomes.start(club, b.id, undefined, at('21:05'));
+    await expect(outcomes.end(club, b.id, new Date(at('22:00').getTime() + 8 * 24 * 3600_000))).rejects.toMatchObject({
+      response: { code: 'TOO_OLD' },
+    });
+    await outcomes.end(club, b.id, at('21:30'));
+    await expect(outcomes.start(club, b.id, at('21:40'), at('21:45'))).rejects.toMatchObject({
+      response: { code: 'INVALID_STARTED_AT' },
+    });
+    await ds
+      .getRepository(Booking)
+      .update({ id: b.id }, { status: 'cancelled', cancelledAt: new Date(), cancelledBy: 'club' });
+    await expect(outcomes.end(club, b.id, at('21:50'))).rejects.toMatchObject({ response: { code: 'NOT_ACTIVE' } });
+  });
 });

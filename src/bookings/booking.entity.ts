@@ -109,6 +109,10 @@ export class Booking extends BaseEntity {
   @Column({ type: 'timestamptz', nullable: true })
   startedAt!: Date | null;
 
+  /** Hora en que el encargado tocó "Terminó": el panel deja de mostrar el contador. Informativa, como startedAt. */
+  @Column({ type: 'timestamptz', nullable: true })
+  endedAt!: Date | null;
+
   @Column({ type: 'varchar', nullable: true })
   cancelReason!: 'approval_expired' | null;
 
