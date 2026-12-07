@@ -30,8 +30,14 @@ const expired = () =>
     'TWO_FACTOR_EXPIRED',
     'Pasaron más de 5 minutos. Ingresá tu email y contraseña de nuevo.',
   );
-const badCode = () =>
-  new ApiError(HttpStatus.UNAUTHORIZED, 'BAD_CODE', 'El código no es válido. Escribí el que muestra la app ahora.');
+const badCode = (kind: 'confirm' | 'totp' | 'backup') =>
+  new ApiError(
+    HttpStatus.UNAUTHORIZED,
+    'BAD_CODE',
+    kind === 'backup'
+      ? 'Ese código de respaldo no es válido o ya lo usaste.'
+      : 'El código no es válido. Escribí el que muestra la app ahora.',
+  );
 
 /**
  * Segundo paso del login del admin (TOTP). Entre la contraseña y el código, la persona solo tiene un pase de 5 min
@@ -212,7 +218,7 @@ export class AdminTwoFactorService {
       });
       return false;
     });
-    if (!ok) throw badCode();
+    if (!ok) throw badCode(kind);
   }
 
   private async checkLockout(em: EntityManager, user: User, now: Date) {
