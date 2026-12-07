@@ -7,6 +7,7 @@ import {
   UpdateRecurringBookingDto,
 } from '@/recurring-bookings/recurring-bookings.dto';
 import { RecurringBookingsService } from '@/recurring-bookings/recurring-bookings.service';
+import { RecurringDatesService } from '@/recurring-bookings/recurring-dates.service';
 import { RecurringEditorService } from '@/recurring-bookings/recurring-editor.service';
 
 /** Turnos fijos del club. Los maneja cualquier encargado (dueño o staff): es operación diaria, como la agenda. */
@@ -17,6 +18,7 @@ export class PanelRecurringController {
     private readonly clubs: ClubsService,
     private readonly recurring: RecurringBookingsService,
     private readonly editor: RecurringEditorService,
+    private readonly dates: RecurringDatesService,
   ) {}
 
   @Get('recurring-bookings')
@@ -49,7 +51,17 @@ export class PanelRecurringController {
     @Param('recurringId', ParseUUIDPipe) recurringId: string,
     @Body() dto: SkipDateDto,
   ) {
-    return this.recurring.skip(await this.clubs.getById(clubId), recurringId, dto.date);
+    return this.dates.skip(await this.clubs.getById(clubId), recurringId, dto.date);
+  }
+
+  /** Deshace "saltear": la fecha vuelve a quedar agendada si sigue libre. */
+  @Post('recurring-bookings/:recurringId/unskip')
+  async unskip(
+    @Param('clubId', ParseUUIDPipe) clubId: string,
+    @Param('recurringId', ParseUUIDPipe) recurringId: string,
+    @Body() dto: SkipDateDto,
+  ) {
+    return this.dates.unskip(await this.clubs.getById(clubId), recurringId, dto.date);
   }
 
   @Post('recurring-conflicts/:conflictId/resolve')

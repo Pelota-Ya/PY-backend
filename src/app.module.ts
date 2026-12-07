@@ -28,6 +28,7 @@ import { PanelRecurringRequestsController } from './panel/panel-recurring-reques
 import { WebSafetyController } from './panel/web-safety.controller';
 import { PublicController } from './public/public.controller';
 import { RecurringBookingsService } from './recurring-bookings/recurring-bookings.service';
+import { RecurringDatesService } from './recurring-bookings/recurring-dates.service';
 import { RecurringEditorService } from './recurring-bookings/recurring-editor.service';
 import { RecurringMaterializerService } from './recurring-bookings/recurring-materializer.service';
 import { RecurringRequestsService } from './recurring-bookings/recurring-requests.service';
@@ -68,6 +69,7 @@ import { RecurringRequestsService } from './recurring-bookings/recurring-request
     RecurringMaterializerService,
     RecurringBookingsService,
     RecurringEditorService,
+    RecurringDatesService,
     RecurringRequestsService,
     BookingLifecycleService,
     BookingOutcomesService,
