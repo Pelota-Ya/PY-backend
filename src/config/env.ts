@@ -10,6 +10,12 @@ const schema = z
     PORT: z.coerce.number().int().positive().default(3001),
     DATABASE_URL: z.string().url(),
     JWT_SECRET: z.string().min(32, 'JWT_SECRET tiene que tener al menos 32 caracteres'),
+    /** Cifra los secretos del 2FA del admin. 32 bytes en base64url. Si se cambia, cada uno configura la app de nuevo. */
+    TOTP_ENCRYPTION_KEY: z
+      .string()
+      .refine((s) => /^[A-Za-z0-9_-]+$/.test(s) && Buffer.from(s, 'base64url').length === 32, {
+        message: 'TOTP_ENCRYPTION_KEY tiene que ser de 32 bytes en base64url (ver .env.example)',
+      }),
     CORS_ORIGINS: z
       .string()
       .min(1)

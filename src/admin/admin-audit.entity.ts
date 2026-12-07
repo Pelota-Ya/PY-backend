@@ -3,6 +3,12 @@ import { Column, CreateDateColumn, Entity, PrimaryGeneratedColumn, type EntityMa
 export type AuditAction =
   | 'login_ok'
   | 'login_failed'
+  | 'password_ok'
+  | 'two_factor_enabled'
+  | 'two_factor_failed'
+  | 'two_factor_reset'
+  | 'backup_code_used'
+  | 'sessions_revoked'
   | 'club_created'
   | 'club_updated'
   | 'club_lifecycle'

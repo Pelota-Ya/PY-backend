@@ -92,13 +92,19 @@ Para todas estas rutas el usuario tiene que ser miembro del club. Si no lo es, l
 
 ## Admin (`/admin/**`, backoffice del equipo)
 
-Cookie propia `cy_admin_session` (httpOnly, 8 h). La sesión del panel no sirve acá, ni al revés. Leen todos los roles del equipo; **escribe solo `superadmin`** (403 `FORBIDDEN`). Toda escritura devuelve la ficha del club actualizada y queda en `admin_audit_log`.
+Cookie propia `cy_admin_session` (httpOnly, 8 h). La sesión del panel no sirve acá, ni al revés. **Login en dos pasos con 2FA obligatorio (TOTP):** la contraseña da un pase de 5 min (cookie `cy_admin_2fa`, solo para `/admin/auth`) que no abre ninguna ruta; la sesión se da recién con el código de la app. La sesión lleva una versión: "Cerrar todas las sesiones" la invalida en todos los dispositivos. Leen todos los roles del equipo; **escribe solo `superadmin`** (403 `FORBIDDEN`). Toda escritura devuelve la ficha del club actualizada y queda en `admin_audit_log`.
 
 | Método | Ruta | Notas |
 |---|---|---|
-| POST | `/admin/auth/login` | `{ email, password }` → `{ id, name, email, platformRole }`. 5 por minuto. Un usuario de club recibe `BAD_CREDENTIALS`. |
+| POST | `/admin/auth/login` | `{ email, password }` → `{ next: 'totp' \| 'setup' }` + cookie del pase (sin sesión). 5 por minuto. Un usuario de club recibe `BAD_CREDENTIALS`. |
+| POST | `/admin/auth/2fa/setup` | Con el pase, si todavía no configuró la app → `{ secret (base32, para escribir a mano), otpauthUrl, qrSvg }`. Cada llamada genera un secreto nuevo. 409 `TWO_FACTOR_ALREADY_ENABLED`. |
+| POST | `/admin/auth/2fa/confirm` | `{ code }` (6 dígitos de la app) → `{ user: AdminMe, backupCodes: string[10] }` + sesión. Los códigos de respaldo se muestran **una sola vez**. 409 `TWO_FACTOR_SETUP_REQUIRED` sin setup previo. |
+| POST | `/admin/auth/2fa/verify` | `{ code }`: 6 dígitos de la app o un código de respaldo (`abcd-efgh`, se gasta) → `AdminMe` + sesión. 409 `TWO_FACTOR_SETUP_REQUIRED` si no configuró la app. |
+| POST | `/admin/auth/sessions/revoke` | Sesión del admin. Cierra todas las sesiones de la persona (incluida esta). 204. |
 | POST | `/admin/auth/logout` | 204. |
-| GET | `/admin/auth/me` | Como el login. |
+| GET | `/admin/auth/me` | `AdminMe = { id, name, email, platformRole }`. |
+
+Errores del segundo paso: 401 `BAD_CODE` (código mal o ya usado: cada código de la app sirve una vez; se acepta el anterior y el siguiente, ±30 s), 401 `TWO_FACTOR_EXPIRED` (sin pase o vencido: volver a la contraseña), 429 `TOO_MANY_ATTEMPTS` (10 códigos mal en 15 min por persona). setup, confirm y verify: 5 por minuto. Perdió el celular y los códigos: `npm run admin:reset-2fa -- email` (en la API, con acceso a la base).
 | GET | `/admin/stats/overview` · `/admin/system/checks` | Inicio del admin. |
 | GET | `/admin/clubs?q&lifecycle&atRisk=true&page` | `{ items[ClubSummary], total, page, pageSize }`. |
 | GET | `/admin/clubs/:id` | Ficha: datos, `notes` (internas), `owners`, `courts` con su `schedule`, `onboarding`. |

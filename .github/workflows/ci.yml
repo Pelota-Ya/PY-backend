@@ -52,7 +52,9 @@ jobs:
 
       # Throwaway secret per run: no JWT secret is stored in the repo, not even for CI.
       - name: Generate JWT secret
-        run: echo "JWT_SECRET=$(openssl rand -base64 48)" >> "$GITHUB_ENV"
+        run: |
+          echo "JWT_SECRET=$(openssl rand -base64 48)" >> "$GITHUB_ENV"
+          echo "TOTP_ENCRYPTION_KEY=$(node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))")" >> "$GITHUB_ENV"
 
       - run: npm ci
 
