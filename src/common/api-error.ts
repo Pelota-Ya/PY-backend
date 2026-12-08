@@ -24,6 +24,7 @@ export const notFound = (message = 'No encontramos lo que buscabas.') =>
 export const PG = {
   EXCLUSION_VIOLATION: '23P01',
   UNIQUE_VIOLATION: '23505',
+  FOREIGN_KEY_VIOLATION: '23503',
 } as const;
 
 export function isPgError(e: unknown, code: string): boolean {

@@ -13,11 +13,16 @@ import { DataSource, In } from 'typeorm';
 import { AppModule } from '@/app.module';
 import { localToInstant } from '@/availability/core/local-time';
 import { Booking } from '@/bookings/booking.entity';
+import { insertBooking } from '@/bookings/booking-insert';
 import { PanelBookingsService } from '@/bookings/panel-bookings.service';
 import { Club } from '@/clubs/club.entity';
 import { ClubMember } from '@/clubs/club-member.entity';
+import { isApiError } from '@/common/api-error';
 import { ApiExceptionFilter } from '@/common/api-exception.filter';
 import { Court } from '@/courts/court.entity';
+import { Customer } from '@/customers/customer.entity';
+import { CustomerTrustService } from '@/customers/customer-trust.service';
+import { RecurringBooking } from '@/recurring-bookings/recurring-booking.entity';
 import { User } from '@/users/user.entity';
 
 const TZ = 'America/Argentina/Buenos_Aires';
@@ -41,6 +46,7 @@ describe('Panel: canchas y precios', () => {
     get: (path: string) => http().get(path).set('Cookie', cookies[who]),
     post: (path: string, body: object) => http().post(path).set('Cookie', cookies[who]).send(body),
     put: (path: string, body: object) => http().put(path).set('Cookie', cookies[who]).send(body),
+    delete: (path: string) => http().delete(path).set('Cookie', cookies[who]),
   });
   const courts = () => `/clubs/${club.id}/courts`;
   const body = (extra: object = {}) => ({
@@ -169,6 +175,156 @@ describe('Panel: canchas y precios', () => {
       const r = await as('owner').put(`${courts()}/${courtId}`, body({ active: false }));
       expect(r.status).toBe(409);
       expect(r.body.code).toBe('COURT_HAS_BOOKINGS');
+    });
+  });
+
+  describe('borrar una cancha', () => {
+    let doomed: Court;
+    let upcomingId: string;
+    let ruleId: string;
+    let knownId: string;
+    let blockedId: string;
+    const tiers = async () => {
+      const t = await app.get(CustomerTrustService).trustOfMany(club.id, [knownId, blockedId], new Date());
+      return [t.get(knownId)?.tier, t.get(blockedId)?.tier];
+    };
+    let movedId: string;
+
+    beforeAll(async () => {
+      const id = randomUUID();
+      const { active: _, ...create } = body({ name: 'Cancha Vieja' });
+      expect((await as('owner').post(courts(), { id, ...create })).status).toBe(201);
+      doomed = await ds.getRepository(Court).findOneByOrFail({ id });
+      const at = (date: string, hour: number) => localToInstant(date, h(hour), TZ);
+      const customer = await ds
+        .getRepository(Customer)
+        .save({ clubId: club.id, name: 'Los del martes', phoneE164: '+5491164000004' });
+      // Un turno jugado (en el pasado no se puede cargar por el servicio).
+      await ds.getRepository(Booking).save({
+        clubId: club.id,
+        courtId: doomed.id,
+        startsAt: at('2020-03-02', 20),
+        endsAt: at('2020-03-02', 21),
+        customerId: customer.id,
+        source: 'manual',
+        status: 'completed',
+      });
+      knownId = customer.id;
+      // Dos "no vino" recientes en esta cancha: el número queda bloqueado para la web.
+      const flaky = await ds
+        .getRepository(Customer)
+        .save({ clubId: club.id, name: 'Faltador', phoneE164: '+5491164000005' });
+      blockedId = flaky.id;
+      for (const daysAgo of [10, 3]) {
+        const startsAt = new Date(Date.now() - daysAgo * 86_400_000);
+        await ds.getRepository(Booking).save({
+          clubId: club.id,
+          courtId: doomed.id,
+          startsAt,
+          endsAt: new Date(startsAt.getTime() + 3_600_000),
+          customerId: flaky.id,
+          source: 'web',
+          status: 'no_show',
+          noShowAt: new Date(startsAt.getTime() + 7_200_000),
+        });
+      }
+      const manual = (input: object) =>
+        app.get(PanelBookingsService).createManual(club, null, { courtId: doomed.id, ...input } as never, new Date());
+      upcomingId = (
+        await manual({
+          kind: 'booking',
+          startsAt: at('2030-01-08', 20),
+          endsAt: at('2030-01-08', 21),
+          customerName: 'Ana Borrada',
+          customerPhone: '11 6400-0003',
+        })
+      ).id;
+      await manual({
+        kind: 'block',
+        startsAt: at('2030-01-09', 20),
+        endsAt: at('2030-01-09', 21),
+        blockReason: 'Lluvia',
+      });
+      ruleId = (
+        await ds.getRepository(RecurringBooking).save({
+          clubId: club.id,
+          courtId: doomed.id,
+          customerId: customer.id,
+          dayOfWeek: 2,
+          startMinute: h(21),
+          durationMinutes: 60,
+          startsOn: '2030-01-01',
+        })
+      ).id;
+      // Turno de OTRA cancha que quedó apuntando al turno fijo (lo movieron de cancha): tiene que sobrevivir.
+      movedId = (
+        await ds.getRepository(Booking).save({
+          clubId: club.id,
+          courtId,
+          customerId: customer.id,
+          recurringBookingId: ruleId,
+          startsAt: at('2030-01-15', 10),
+          endsAt: at('2030-01-15', 11),
+          source: 'recurring',
+        })
+      ).id;
+    });
+
+    it('antes de borrar, muestra todo lo que se pierde', async () => {
+      const r = await as('owner').get(`${courts()}/${doomed.id}/deletion`);
+      expect(r.status).toBe(200);
+      expect(r.body).toMatchObject({
+        courtName: 'Cancha Vieja',
+        pastBookings: 3,
+        upcomingBlocks: 1,
+        upcoming: [{ id: upcomingId, customerName: 'Ana Borrada', customerPhone: '+5491164000003' }],
+        recurring: [{ dayOfWeek: 2, startMinute: h(21), customerName: 'Los del martes' }],
+      });
+    });
+
+    it('el encargado no puede ni ver el resumen ni borrar', async () => {
+      expect((await as('staff').get(`${courts()}/${doomed.id}/deletion`)).status).toBe(403);
+      expect((await as('staff').delete(`${courts()}/${doomed.id}`)).status).toBe(403);
+    });
+
+    it('una cancha de otro club no se puede borrar', async () => {
+      expect((await as('owner').get(`${courts()}/${otherCourt.id}/deletion`)).status).toBe(404);
+      expect((await as('owner').delete(`${courts()}/${otherCourt.id}`)).status).toBe(404);
+      expect(await ds.getRepository(Court).existsBy({ id: otherCourt.id })).toBe(true);
+    });
+
+    it('borra la cancha con todos sus turnos y turnos fijos, y devuelve a quién avisar', async () => {
+      expect(await tiers()).toEqual(['known', 'blocked']);
+      const r = await as('owner').delete(`${courts()}/${doomed.id}`);
+      expect(r.status).toBe(200);
+      // Los turnos se fueron, pero el nivel de confianza de cada número quedó igual.
+      expect(await tiers()).toEqual(['known', 'blocked']);
+      expect(r.body.upcoming).toEqual([expect.objectContaining({ id: upcomingId, customerPhone: '+5491164000003' })]);
+      expect(await ds.getRepository(Court).existsBy({ id: doomed.id })).toBe(false);
+      expect(await ds.getRepository(Booking).countBy({ courtId: doomed.id })).toBe(0);
+      expect(await ds.getRepository(RecurringBooking).countBy({ courtId: doomed.id })).toBe(0);
+      // Las otras canchas del club siguen.
+      expect(await ds.getRepository(Court).existsBy({ id: courtId })).toBe(true);
+      expect((await as('owner').delete(`${courts()}/${doomed.id}`)).status).toBe(404);
+      const moved = await ds.getRepository(Booking).findOneByOrFail({ id: movedId });
+      expect(moved).toMatchObject({ status: 'confirmed', recurringBookingId: null });
+    });
+
+    it('una reserva que llega cuando la cancha ya no está da un error claro, no un 500', async () => {
+      const startsAt = localToInstant('2030-01-10', h(20), TZ);
+      const insert = insertBooking(
+        ds,
+        {
+          clubId: club.id,
+          courtId: doomed.id,
+          startsAt,
+          endsAt: new Date(startsAt.getTime() + 3_600_000),
+          source: 'manual',
+          kind: 'block',
+        },
+        club.name,
+      );
+      expect(isApiError(await insert.catch((e: unknown) => e), 'SLOT_NOT_OFFERED')).toBe(true);
     });
   });
 });

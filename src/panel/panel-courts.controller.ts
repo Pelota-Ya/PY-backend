@@ -1,19 +1,21 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Put, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Post, Put, UseGuards } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { ClubAccessGuard } from '@/auth/club-access.guard';
 import { ClubRoles } from '@/auth/decorators';
+import { CourtDeletionService } from '@/courts/court-deletion.service';
 import { CourtEditorService } from '@/courts/court-editor.service';
 import { CreateCourtDto, PanelUpdateCourtDto } from '@/courts/court.dto';
 import { Court } from '@/courts/court.entity';
 
-/** Canchas del club. Verlas: cualquier encargado. Crearlas y editarlas: solo el dueño. */
+/** Canchas del club. Verlas: cualquier encargado. Crearlas, editarlas y borrarlas: solo el dueño. */
 @UseGuards(ClubAccessGuard)
 @Controller('clubs/:clubId/courts')
 export class PanelCourtsController {
   constructor(
     @InjectDataSource() private readonly ds: DataSource,
     private readonly editor: CourtEditorService,
+    private readonly deletion: CourtDeletionService,
   ) {}
 
   @Get()
@@ -44,6 +46,20 @@ export class PanelCourtsController {
       this.editor.update(em, clubId, courtId, dto, { active, confirmOutside: confirmOutside ?? false }),
     );
     return this.one(clubId, courtId);
+  }
+
+  /** Qué se pierde si se borra: se muestra antes de confirmar. */
+  @ClubRoles('owner')
+  @Get(':courtId/deletion')
+  deletionPreview(@Param('clubId', ParseUUIDPipe) clubId: string, @Param('courtId', ParseUUIDPipe) courtId: string) {
+    return this.deletion.preview(clubId, courtId);
+  }
+
+  /** Borra la cancha y todo lo suyo. Devuelve los turnos por jugar que se cancelaron, para avisar a cada jugador. */
+  @ClubRoles('owner')
+  @Delete(':courtId')
+  remove(@Param('clubId', ParseUUIDPipe) clubId: string, @Param('courtId', ParseUUIDPipe) courtId: string) {
+    return this.deletion.delete(clubId, courtId);
   }
 
   private async one(clubId: string, id: string) {
