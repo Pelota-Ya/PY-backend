@@ -29,18 +29,29 @@ interface HistoryRow {
 }
 
 /**
- * Historial de clientes en SU club. Los strikes se traen con una ventana un poco más amplia que 90 días; el filtro
- * exacto lo hace la función pura. Un turno web jugado cuenta como asistencia recién vencido el plazo para marcar
- * "no vino" ($4); los que cargó el club cuentan en el momento.
+ * Historial de clientes en SU club: sus turnos más los resultados guardados de turnos borrados (customer_outcomes,
+ * al borrar una cancha). Los strikes se traen con una ventana un poco más amplia que 90 días; el filtro exacto lo hace
+ * la función pura. Un turno web jugado cuenta como asistencia recién vencido el plazo para marcar "no vino" ($4); los
+ * que cargó el club cuentan en el momento.
  */
 const HISTORY_SQL = `
+  WITH outcomes AS (
+    SELECT customer_id, CASE status WHEN 'no_show' THEN 'no_show' ELSE 'attended' END AS outcome,
+           starts_at, no_show_at AS marked_at, source
+    FROM bookings
+    WHERE club_id = $1 AND customer_id = ANY($3::uuid[]) AND status IN ('no_show', 'completed')
+    UNION ALL
+    SELECT customer_id, outcome, starts_at, marked_at, source
+    FROM customer_outcomes
+    WHERE club_id = $1 AND customer_id = ANY($3::uuid[])
+  )
   SELECT c.id AS customer_id, c.trust_override, c.strikes_cleared_at,
-         json_agg(json_build_object('startsAt', b.starts_at, 'markedAt', b.no_show_at))
-           FILTER (WHERE b.status = 'no_show' AND b.starts_at > $2) AS no_shows,
-         max(b.starts_at) FILTER (WHERE b.status = 'completed' AND (b.source <> 'web' OR b.starts_at <= $4))
+         json_agg(json_build_object('startsAt', o.starts_at, 'markedAt', o.marked_at))
+           FILTER (WHERE o.outcome = 'no_show' AND o.starts_at > $2) AS no_shows,
+         max(o.starts_at) FILTER (WHERE o.outcome = 'attended' AND (o.source <> 'web' OR o.starts_at <= $4))
            AS last_attended_start
   FROM customers c
-  LEFT JOIN bookings b ON b.customer_id = c.id AND b.club_id = c.club_id
+  LEFT JOIN outcomes o ON o.customer_id = c.id
   WHERE c.club_id = $1 AND c.id = ANY($3::uuid[])
   GROUP BY c.id`;
 

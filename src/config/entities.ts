@@ -6,6 +6,7 @@ import { Court } from '@/courts/court.entity';
 import { PriceRule } from '@/courts/price-rule.entity';
 import { Sport } from '@/courts/sport.entity';
 import { Customer } from '@/customers/customer.entity';
+import { CustomerOutcome } from '@/customers/customer-outcome.entity';
 import { RecurringBooking } from '@/recurring-bookings/recurring-booking.entity';
 import { RecurringConflict } from '@/recurring-bookings/recurring-conflict.entity';
 import { User } from '@/users/user.entity';
@@ -23,6 +24,7 @@ export const ENTITIES = [
   Court,
   PriceRule,
   Customer,
+  CustomerOutcome,
   Booking,
   RecurringBooking,
   RecurringConflict,
