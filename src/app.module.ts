@@ -20,6 +20,7 @@ import { TOO_MANY_REQUESTS_MESSAGE } from './common/api-error';
 import { CustomerTrustService } from './customers/customer-trust.service';
 import { CustomersService } from './customers/customers.service';
 import { HealthController } from './health.controller';
+import { CourtDeletionService } from './courts/court-deletion.service';
 import { CourtEditorService } from './courts/court-editor.service';
 import { PanelController } from './panel/panel.controller';
 import { PanelCourtsController } from './panel/panel-courts.controller';
@@ -60,6 +61,7 @@ import { RecurringRequestsService } from './recurring-bookings/recurring-request
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     ClubsService,
     CourtEditorService,
+    CourtDeletionService,
     AvailabilityService,
     CustomersService,
     CustomerTrustService,

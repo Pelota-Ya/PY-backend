@@ -32,6 +32,9 @@ export async function insertBooking(
       });
     } catch (e) {
       if (isPgError(e, PG.EXCLUSION_VIOLATION)) throw slotTaken();
+      // La cancha se borró mientras se reservaba. SLOT_NOT_OFFERED: con asignación automática prueba la siguiente.
+      if (isPgError(e, PG.FOREIGN_KEY_VIOLATION))
+        throw new ApiError(HttpStatus.UNPROCESSABLE_ENTITY, 'SLOT_NOT_OFFERED', 'Esa cancha ya no está. Elegí otra.');
       if (isPgError(e, PG.UNIQUE_VIOLATION) && (e as { constraint?: string }).constraint === 'bookings_club_code_uq')
         continue;
       throw e;
