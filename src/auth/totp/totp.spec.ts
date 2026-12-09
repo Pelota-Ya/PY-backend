@@ -43,8 +43,8 @@ describe('totp', () => {
   });
 
   it('otpauth URL con emisor y secreto', () => {
-    expect(otpauthUrl(secret, 'ana@canchaya.com.ar')).toBe(
-      'otpauth://totp/Cancha%20Ya%20Admin%3Aana%40canchaya.com.ar?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=Cancha+Ya+Admin&algorithm=SHA1&digits=6&period=30',
+    expect(otpauthUrl(secret, 'ana@pelotaya.com.ar')).toBe(
+      'otpauth://totp/Pelota%20Ya%20Admin%3Aana%40pelotaya.com.ar?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=Pelota+Ya+Admin&algorithm=SHA1&digits=6&period=30',
     );
   });
 });

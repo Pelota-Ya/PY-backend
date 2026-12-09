@@ -1,6 +1,6 @@
 ---
 name: mercado-pago
-description: Integra señas/pagos con Mercado Pago en cancha-ya-api (fase 2) — preferencias de pago, webhooks idempotentes, reservas en estado pending_payment con expiración y reembolsos. Usar solo cuando se trabaje explícitamente en pagos, señas o Mercado Pago.
+description: Integra señas/pagos con Mercado Pago en pelota-ya-api (fase 2) — preferencias de pago, webhooks idempotentes, reservas en estado pending_payment con expiración y reembolsos. Usar solo cuando se trabaje explícitamente en pagos, señas o Mercado Pago.
 ---
 
 # Mercado Pago (fase 2 — señas)
@@ -19,7 +19,7 @@ No está en el MVP. Usar solo si el usuario lo pide explícitamente. Usar el MCP
 5. Job cada minuto: `pending_payment` vencidas → `cancelled` (libera el slot).
 
 ## Cuentas
-Cada club cobra **a su propia cuenta** de MP (OAuth / credenciales del club, guardadas cifradas). Cancha Ya no intermedia plata en el MVP de pagos (evita temas fiscales).
+Cada club cobra **a su propia cuenta** de MP (OAuth / credenciales del club, guardadas cifradas). Pelota Ya no intermedia plata en el MVP de pagos (evita temas fiscales).
 
 ## Tests
 Webhook duplicado, webhook con firma inválida, pago aprobado después de la expiración (→ si el slot sigue libre se confirma, si no, reembolso + aviso), montos en enteros.

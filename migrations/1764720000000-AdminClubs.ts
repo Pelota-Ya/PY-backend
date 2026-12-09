@@ -1,7 +1,7 @@
 import type { MigrationInterface, QueryRunner } from 'typeorm';
 
 /**
- * Alta y gestión de clubes desde cancha-ya-admin:
+ * Alta y gestión de clubes desde pelota-ya-admin:
  * - admin_audit_log: quién del equipo hizo qué, en qué club y por qué. No se borra si se borra el club o el usuario.
  * - clubs.notes: notas internas de la visita. users.phone: celular del dueño.
  * - club_members.last_active_at: último uso del panel (para detectar clubes que lo abandonan).

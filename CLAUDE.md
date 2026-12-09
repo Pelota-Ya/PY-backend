@@ -1,13 +1,13 @@
-# CLAUDE.md — cancha-ya-api
+# CLAUDE.md — pelota-ya-api
 
-Backend único de Cancha Ya. Fuente de verdad de clubes, canchas, franjas, reservas y turnos fijos. Leer también el `CLAUDE.md` de la raíz del workspace.
+Backend único de Pelota Ya. Fuente de verdad de clubes, canchas, franjas, reservas y turnos fijos. Leer también el `CLAUDE.md` de la raíz del workspace.
 
 > Boilerplate del MVP creado el 2026-11-30: auth del panel, rutas públicas de reserva, agenda, reservas manuales y bloqueos, turnos fijos (job), seed de Club Los Aromos. Pendiente: ver "Pendiente" en docs/contrato-api.md.
 
 ## Stack
 - NestJS (última mayor estable) + TypeScript estricto (`strict: true`).
 - TypeORM 0.3 + PostgreSQL 16 (extensión `btree_gist` para la constraint anti-solapamiento).
-- Auth: `@nestjs/jwt` + cookie `httpOnly` `cy_session` (sin Passport). Guards globales: Throttler → `JwtAuthGuard`. bcryptjs (12 rounds). Jugadores sin cuenta.
+- Auth: `@nestjs/jwt` + cookie `httpOnly` `py_session` (sin Passport). Guards globales: Throttler → `JwtAuthGuard`. bcryptjs (12 rounds). Jugadores sin cuenta.
 - Validación: `class-validator` + `class-transformer`, `ValidationPipe` global con `whitelist: true, forbidNonWhitelisted: true, transform: true` (**no se relaja nunca**).
 - Fechas: `date-fns` + `@date-fns/tz` (`TZDate`). Helpers en `src/availability/core/local-time.ts`; nunca aritmética manual de offsets.
 - Teléfonos: `libphonenumber-js`. Jobs: `@nestjs/schedule`. Seguridad: `helmet`, `@nestjs/throttler`.
@@ -29,9 +29,9 @@ src/
 ├── customers/         jugadores sin cuenta (teléfono E.164)
 ├── public/            controllers /public/** (perfil del club, disponibilidad, crear/cancelar reserva)
 ├── notifications/     aviso al club de nueva reserva (email/WhatsApp link en MVP)
-├── admin/             rutas /admin/** para cancha-ya-admin (backoffice del equipo): PlatformRoleGuard,
+├── admin/             rutas /admin/** para pelota-ya-admin (backoffice del equipo): PlatformRoleGuard,
 │                      @PlatformRoles, AdminAuditInterceptor, submódulos clubs/support/audit/system/stats.
-│                      Ver cancha-ya-admin/FUNCIONALIDADES.md ("Qué necesita la API")
+│                      Ver pelota-ya-admin/FUNCIONALIDADES.md ("Qué necesita la API")
 ├── common/            filtros de error, interceptores, BaseEntity, utils de tiempo
 └── config/            datasource TypeORM, validación de env (falla al arrancar si falta una variable)
 migrations/
