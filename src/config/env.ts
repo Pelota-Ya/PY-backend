@@ -20,6 +20,14 @@ const schema = z
       .string()
       .min(1)
       .transform((s) => s.split(',').map((o) => o.trim())),
+    /**
+     * Dominio de la cookie de aviso de sesión (cy_panel / cy_admin, sin token) para que el panel y el admin, en otros
+     * subdominios, la vean en su middleware. El token no se comparte. Vacío en local. Obligatorio en producción.
+     */
+    COOKIE_DOMAIN: z
+      .string()
+      .regex(/^\.?([a-z0-9-]+\.)+[a-z]{2,}$/, 'COOKIE_DOMAIN tiene que ser un dominio, ej. .canchaya.com.ar')
+      .optional(),
     /** Proxies delante de la API (balanceador del hosting). 0 en local. Nunca true: permitiría falsificar X-Forwarded-For. */
     TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
     /** Clave secreta de Cloudflare Turnstile (captcha al reservar). En local/CI, la clave de prueba de .env.example. */
@@ -45,6 +53,13 @@ const schema = z
         code: 'custom',
         path: ['TURNSTILE_SECRET_KEY'],
         message: 'es una clave de PRUEBA de Cloudflare: en producción va la clave secreta real del sitio',
+      });
+    }
+    if (!e.COOKIE_DOMAIN) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['COOKIE_DOMAIN'],
+        message: 'en producción hay que indicar el dominio de la cookie (ej. .canchaya.com.ar); sin él, el panel no ve la sesión',
       });
     }
     if (!e.TURNSTILE_ALLOWED_HOSTNAMES.length) {

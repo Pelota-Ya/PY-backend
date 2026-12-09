@@ -13,7 +13,7 @@ import {
   ADMIN_SESSION_HOURS,
   type SessionPayload,
 } from '@/auth/auth.types';
-import { sessionCookieOptions } from '@/auth/session-cookie';
+import { sessionCookieOptions, setSession } from '@/auth/session-cookie';
 import { base32Encode, newSecret, otpauthUrl, verify } from '@/auth/totp/totp';
 import { decryptSecret, encryptSecret, hashBackupCode, newBackupCodes } from '@/auth/totp/totp-crypto';
 import { ApiError } from '@/common/api-error';
@@ -185,7 +185,7 @@ export class AdminTwoFactorService {
       expiresIn: `${ADMIN_SESSION_HOURS}h`,
     });
     res.clearCookie(ADMIN_2FA_COOKIE, pendingCookie());
-    res.cookie(ADMIN_SESSION_COOKIE, token, { ...sessionCookieOptions(), maxAge: ADMIN_SESSION_HOURS * 3600_000 });
+    setSession(res, ADMIN_SESSION_COOKIE, token, ADMIN_SESSION_HOURS * 3600_000);
   }
 
   /** Cierra todas las sesiones de la persona en todos los dispositivos (incluida esta). */

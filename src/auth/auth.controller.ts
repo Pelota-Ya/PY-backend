@@ -6,7 +6,7 @@ import { User } from '@/users/user.entity';
 import { AuthService } from './auth.service';
 import { SESSION_COOKIE, SESSION_HOURS } from './auth.types';
 import { CurrentUser, Public } from './decorators';
-import { sessionCookieOptions } from './session-cookie';
+import { clearSession, setSession } from './session-cookie';
 
 export class LoginDto {
   @IsEmail({}, { message: 'Ingresá un email válido.' })
@@ -28,14 +28,14 @@ export class AuthController {
   @HttpCode(200)
   async login(@Body() dto: LoginDto, @Res({ passthrough: true }) res: Response) {
     const { token, user } = await this.auth.login(dto.email, dto.password);
-    res.cookie(SESSION_COOKIE, token, { ...sessionCookieOptions(), maxAge: SESSION_HOURS * 3600_000 });
+    setSession(res, SESSION_COOKIE, token, SESSION_HOURS * 3600_000);
     return this.auth.me(user);
   }
 
   @Post('logout')
   @HttpCode(204)
   logout(@Res({ passthrough: true }) res: Response) {
-    res.clearCookie(SESSION_COOKIE, sessionCookieOptions());
+    clearSession(res, SESSION_COOKIE);
   }
 
   @Get('me')
