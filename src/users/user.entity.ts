@@ -24,7 +24,7 @@ export class User extends BaseEntity {
   @Column({ type: 'text', nullable: true, select: false })
   passwordLinkHash!: string | null;
 
-  @Column({ type: 'timestamptz', nullable: true })
+  @Column({ type: 'timestamptz', nullable: true, select: false })
   passwordLinkExpiresAt!: Date | null;
 
   /** Solo para el equipo de Pelota Ya (pelota-ya-admin). null = usuario de club. */

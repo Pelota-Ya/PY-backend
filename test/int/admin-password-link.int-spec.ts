@@ -138,6 +138,29 @@ describe('Admin: link de contraseña del dueño', () => {
     expect((await http().post(linkPath(clubId, ownerId)).send(REASON)).status).toBe(401);
   });
 
+  it('no se genera para un dueño dado de baja', async () => {
+    await ds.getRepository(User).update({ id: ownerId }, { active: false });
+    try {
+      const r = await as('boss', http().post(linkPath(clubId, ownerId))).send(REASON);
+      expect(r.status).toBe(409);
+      expect(r.body.code).toBe('OWNER_INACTIVE');
+    } finally {
+      await ds.getRepository(User).update({ id: ownerId }, { active: true });
+    }
+  });
+
+  it('no se genera para una cuenta del equipo, aunque sea dueña de un club', async () => {
+    const sales = await ds.getRepository(User).findOneByOrFail({ email: mail('sales') });
+    await ds.query(`INSERT INTO club_members (user_id, club_id, role) VALUES ($1, $2, 'owner')`, [sales.id, clubId]);
+    try {
+      const r = await as('boss', http().post(linkPath(clubId, sales.id))).send(REASON);
+      expect(r.status).toBe(409);
+      expect(r.body.code).toBe('OWNER_IS_TEAM');
+    } finally {
+      await ds.query(`DELETE FROM club_members WHERE user_id = $1 AND club_id = $2`, [sales.id, clubId]);
+    }
+  });
+
   it('solo para un dueño de ese club', async () => {
     const boss = await ds.getRepository(User).findOneByOrFail({ email: mail('boss') });
     for (const [club, user] of [

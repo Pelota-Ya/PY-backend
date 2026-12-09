@@ -1,6 +1,7 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
 import { DataSource, type EntityManager } from 'typeorm';
+import { audit } from '@/admin/admin-audit.entity';
 import { ApiError } from '@/common/api-error';
 import { ClubMember } from '@/clubs/club-member.entity';
 import { User } from '@/users/user.entity';
@@ -38,12 +39,29 @@ export class PasswordLinkService {
     return { name: user.name, clubName: membership?.club.name ?? null };
   }
 
-  /** Guarda la contraseña, gasta el link y cierra todas las sesiones abiertas del usuario. */
-  async use(token: string, password: string, now = new Date()): Promise<User> {
+  /**
+   * Guarda la contraseña, gasta el link y cierra todas las sesiones abiertas del usuario.
+   * Queda en la auditoría de cada club del que es dueño: quién, cuándo y desde dónde.
+   */
+  async use(token: string, password: string, from: { ip: string; userAgent: string }, now = new Date()): Promise<User> {
+    // Primero una búsqueda barata: un link inventado no nos hace calcular bcrypt.
+    await this.find(this.ds.manager, token, now, false);
     // El hash va antes de bloquear la fila: bcrypt tarda y no hace falta tener el lock mientras tanto.
     const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
     return this.ds.transaction(async (em) => {
       const user = await this.find(em, token, now, true);
+      const owned = await em.findBy(ClubMember, { userId: user.id, role: 'owner' });
+      for (const clubId of owned.length ? owned.map((m) => m.clubId) : [null]) {
+        await audit(
+          em,
+          { userId: user.id, ip: from.ip },
+          {
+            action: 'password_link_used',
+            clubId,
+            detail: { userAgent: from.userAgent },
+          },
+        );
+      }
       await em.update(
         User,
         { id: user.id },
@@ -62,10 +80,11 @@ export class PasswordLinkService {
     if (!isLinkTokenShaped(token)) throw linkInvalid();
     const q = em
       .createQueryBuilder(User, 'u')
-      .where('u.passwordLinkHash = :hash AND u.passwordLinkExpiresAt > :now AND u.active = true', {
-        hash: hashLinkToken(token),
-        now,
-      });
+      // Las cuentas del equipo nunca: entran al admin con 2FA y una contraseña elegida por el link no lo tendría.
+      .where(
+        'u.passwordLinkHash = :hash AND u.passwordLinkExpiresAt > :now AND u.active = true AND u.platformRole IS NULL',
+        { hash: hashLinkToken(token), now },
+      );
     const user = await (lock ? q.setLock('pessimistic_write') : q).getOne();
     if (!user) throw linkInvalid();
     return user;

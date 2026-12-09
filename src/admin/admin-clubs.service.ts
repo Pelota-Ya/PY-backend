@@ -89,6 +89,14 @@ export class AdminClubsService {
         relations: { user: true },
       });
       if (!owner) throw notFound('Ese usuario no es dueño de este club.');
+      if (owner.user.platformRole) {
+        throw conflict(
+          'OWNER_IS_TEAM',
+          'Es una cuenta del equipo: entra al admin con su contraseña y el código de la app.',
+        );
+      }
+      if (!owner.user.active)
+        throw conflict('OWNER_INACTIVE', 'Ese dueño está dado de baja: no puede elegir contraseña.');
       const link = await this.passwordLinks.create(userId, new Date(), em);
       const { name, email, phone } = owner.user;
       await audit(em, actor, {

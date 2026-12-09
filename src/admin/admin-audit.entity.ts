@@ -14,6 +14,7 @@ export type AuditAction =
   | 'club_lifecycle'
   | 'club_owner_added'
   | 'password_link_created'
+  | 'password_link_used'
   | 'court_created'
   | 'court_updated';
 
@@ -56,7 +57,7 @@ export interface Actor {
 export async function audit(
   em: EntityManager,
   actor: Actor,
-  entry: { action: AuditAction; clubId: string; reason?: string; detail: object },
+  entry: { action: AuditAction; clubId: string | null; reason?: string; detail: object },
 ): Promise<void> {
   await em.insert(AdminAudit, {
     actorUserId: actor.userId,

@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer';
 import {
   IsBoolean,
+  IsByteLength,
   IsEmail,
   IsIn,
   IsInt,
@@ -87,7 +88,9 @@ export class OwnerDto {
   /** Opcional: sin ella el dueño no entra hasta elegirla con el link. Si el email ya tiene usuario, se conserva la suya. */
   @IsOptional()
   @IsString()
-  @MaxLength(72, { message: 'La contraseña puede tener hasta 72 caracteres.' })
+  @IsByteLength(0, 72, {
+    message: 'La contraseña es demasiado larga: usá hasta 72 letras (menos si tiene tildes o ñ).',
+  })
   password?: string;
 }
 

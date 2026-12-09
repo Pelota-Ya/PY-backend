@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -12,7 +13,7 @@ export const BCRYPT_ROUNDS = 12;
 
 // Hash de una contraseña aleatoria: si el email no existe se compara igual contra este, así la respuesta
 // tarda lo mismo y no revela qué emails están registrados.
-const DUMMY_HASH = bcrypt.hashSync(Math.random().toString(36), BCRYPT_ROUNDS);
+const DUMMY_HASH = bcrypt.hashSync(randomBytes(32).toString('hex'), BCRYPT_ROUNDS);
 
 /** Mismo mensaje si no existe o si la contraseña está mal (no revelar qué emails existen). */
 export const badCredentials = () =>
@@ -34,7 +35,8 @@ export class AuthService {
       .where('lower(u.email) = lower(:email) AND u.active = true', { email })
       .getOne();
     const ok = await bcrypt.compare(password, user?.passwordHash ?? DUMMY_HASH);
-    return user && ok ? user : null;
+    // Sin contraseña (dueño que todavía no usó su link): no entra con nada.
+    return user?.passwordHash && ok ? user : null;
   }
 
   async login(email: string, password: string): Promise<{ token: string; user: User }> {
