@@ -1,0 +1,91 @@
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Post, Put, UseGuards } from '@nestjs/common';
+import { InjectDataSource } from '@nestjs/typeorm';
+import { DataSource } from 'typeorm';
+import { ClubAccessGuard } from '@/auth/club-access.guard';
+import { ClubRoles } from '@/auth/decorators';
+import { CourtDeletionService } from '@/courts/court-deletion.service';
+import { CourtEditorService } from '@/courts/court-editor.service';
+import { CreateCourtDto, PanelUpdateCourtDto } from '@/courts/court.dto';
+import { Court } from '@/courts/court.entity';
+
+/** Canchas del club. Verlas: cualquier encargado. Crearlas, editarlas y borrarlas: solo el dueño. */
+@UseGuards(ClubAccessGuard)
+@Controller('clubs/:clubId/courts')
+export class PanelCourtsController {
+  constructor(
+    @InjectDataSource() private readonly ds: DataSource,
+    private readonly editor: CourtEditorService,
+    private readonly deletion: CourtDeletionService,
+  ) {}
+
+  @Get()
+  async list(@Param('clubId', ParseUUIDPipe) clubId: string) {
+    const courts = await this.ds.getRepository(Court).find({
+      where: { clubId },
+      relations: { priceRules: true },
+      order: { sortOrder: 'ASC', name: 'ASC' },
+    });
+    return courts.map(panelCourtView);
+  }
+
+  @ClubRoles('owner')
+  @Post()
+  async create(@Param('clubId', ParseUUIDPipe) clubId: string, @Body() dto: CreateCourtDto) {
+    await this.ds.transaction((em) => this.editor.create(em, clubId, dto));
+    return this.one(clubId, dto.id);
+  }
+
+  @ClubRoles('owner')
+  @Put(':courtId')
+  async update(
+    @Param('clubId', ParseUUIDPipe) clubId: string,
+    @Param('courtId', ParseUUIDPipe) courtId: string,
+    @Body() { active, confirmOutside, ...dto }: PanelUpdateCourtDto,
+  ) {
+    await this.ds.transaction((em) =>
+      this.editor.update(em, clubId, courtId, dto, { active, confirmOutside: confirmOutside ?? false }),
+    );
+    return this.one(clubId, courtId);
+  }
+
+  /** Qué se pierde si se borra: se muestra antes de confirmar. */
+  @ClubRoles('owner')
+  @Get(':courtId/deletion')
+  deletionPreview(@Param('clubId', ParseUUIDPipe) clubId: string, @Param('courtId', ParseUUIDPipe) courtId: string) {
+    return this.deletion.preview(clubId, courtId);
+  }
+
+  /** Borra la cancha y todo lo suyo. Devuelve los turnos por jugar que se cancelaron, para avisar a cada jugador. */
+  @ClubRoles('owner')
+  @Delete(':courtId')
+  remove(@Param('clubId', ParseUUIDPipe) clubId: string, @Param('courtId', ParseUUIDPipe) courtId: string) {
+    return this.deletion.delete(clubId, courtId);
+  }
+
+  private async one(clubId: string, id: string) {
+    const court = await this.ds
+      .getRepository(Court)
+      .findOneOrFail({ where: { id, clubId }, relations: { priceRules: true } });
+    return panelCourtView(court);
+  }
+}
+
+function panelCourtView(c: Court) {
+  return {
+    id: c.id,
+    name: c.name,
+    description: c.description,
+    sportCode: c.sportCode,
+    slotMinutes: c.slotMinutes,
+    active: c.active,
+    priceRules: c.priceRules
+      .sort((a, b) => a.dayOfWeek - b.dayOfWeek || a.startMinute - b.startMinute)
+      .map((r) => ({
+        id: r.id,
+        dayOfWeek: r.dayOfWeek,
+        startMinute: r.startMinute,
+        endMinute: r.endMinute,
+        price: r.price,
+      })),
+  };
+}

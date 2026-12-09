@@ -21,6 +21,6 @@ import { JwtAuthGuard } from './jwt-auth.guard';
   ],
   controllers: [AuthController],
   providers: [AuthService, ClubAccessGuard, { provide: APP_GUARD, useClass: JwtAuthGuard }],
-  exports: [ClubAccessGuard, TypeOrmModule],
+  exports: [AuthService, ClubAccessGuard, JwtModule, TypeOrmModule],
 })
 export class AuthModule {}

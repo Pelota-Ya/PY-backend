@@ -1,5 +1,8 @@
-import { Transform } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
+  IsBoolean,
   IsIn,
   IsInt,
   IsISO8601,
@@ -8,10 +11,12 @@ import {
   IsUUID,
   Length,
   Matches,
+  Max,
   MaxLength,
   Min,
   ValidateIf,
 } from 'class-validator';
+import { Trim } from '@/common/transforms';
 
 export class AgendaQueryDto {
   @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'La fecha tiene que tener el formato AAAA-MM-DD.' })
@@ -19,6 +24,14 @@ export class AgendaQueryDto {
 }
 
 const tz = /(Z|[+-]\d{2}:\d{2})$/;
+
+/** "Empezó": sin hora = ahora. Con hora, corrige cuándo empezaron ("hace 10 min", "a la hora"). */
+export class StartBookingDto {
+  @IsOptional()
+  @IsISO8601({ strict: true })
+  @Matches(tz, { message: 'El horario tiene que incluir la zona horaria.' })
+  startedAt?: string;
+}
 
 export class CreateManualBookingDto {
   @IsIn(['booking', 'block'])
@@ -37,7 +50,7 @@ export class CreateManualBookingDto {
 
   @ValidateIf((o: CreateManualBookingDto) => o.kind === 'booking')
   @IsString()
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @Trim()
   @Length(2, 60, { message: 'Ingresá el nombre del cliente.' })
   customerName?: string;
 
@@ -55,4 +68,47 @@ export class CreateManualBookingDto {
   @IsString()
   @Length(2, 80, { message: 'Contá el motivo del bloqueo.' })
   blockReason?: string;
+}
+
+export class CancelBatchDto {
+  @IsArray()
+  @ArrayMinSize(1, { message: 'Elegí al menos una reserva.' })
+  @ArrayMaxSize(50, { message: 'Se pueden cancelar hasta 50 reservas por vez.' })
+  @IsUUID('4', { each: true, message: 'Reserva inválida.' })
+  bookingIds!: string[];
+}
+
+export class TrustActionDto {
+  @IsIn(['trust', 'block', 'reset'], { message: 'Acción inválida.' })
+  action!: 'trust' | 'block' | 'reset';
+}
+
+export class WebBookingSettingsDto {
+  @IsInt()
+  @Min(1, { message: 'El tope para números nuevos tiene que ser al menos 1.' })
+  @Max(20, { message: 'El tope para números nuevos puede ser hasta 20.' })
+  maxActiveNew!: number;
+
+  @IsInt()
+  @Min(1, { message: 'El tope para clientes conocidos tiene que ser al menos 1.' })
+  @Max(50, { message: 'El tope para clientes conocidos puede ser hasta 50.' })
+  maxActiveKnown!: number;
+
+  @IsBoolean()
+  requireApprovalForNew!: boolean;
+
+  /** Opcional: un panel que todavía no lo conoce no lo manda y queda como está. */
+  @IsOptional()
+  @IsBoolean()
+  playersChooseCourt?: boolean;
+
+  @IsInt()
+  @Min(2, { message: 'La alerta necesita al menos 2 reservas.' })
+  @Max(50)
+  burstThreshold!: number;
+
+  @IsInt()
+  @Min(5, { message: 'La ventana de la alerta es de 5 a 240 minutos.' })
+  @Max(240, { message: 'La ventana de la alerta es de 5 a 240 minutos.' })
+  burstWindowMinutes!: number;
 }

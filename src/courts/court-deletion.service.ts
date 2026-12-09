@@ -1,0 +1,125 @@
+import { Injectable } from '@nestjs/common';
+import { InjectDataSource } from '@nestjs/typeorm';
+import {
+  type DataSource,
+  type EntityManager,
+  In,
+  IsNull,
+  LessThanOrEqual,
+  MoreThan,
+  MoreThanOrEqual,
+  Not,
+} from 'typeorm';
+import { instantToLocalDate } from '@/availability/core/local-time';
+import { ACTIVE_STATUSES, Booking } from '@/bookings/booking.entity';
+import { Club } from '@/clubs/club.entity';
+import { notFound } from '@/common/api-error';
+import { RecurringBooking } from '@/recurring-bookings/recurring-booking.entity';
+import { Court } from './court.entity';
+
+/** Lo que se pierde al borrar una cancha: se muestra antes de confirmar y se devuelve al borrar (para avisar). */
+export interface CourtDeletion {
+  courtName: string;
+  /** Turnos ya jugados (o que ya empezaron) que se borran del historial. */
+  pastBookings: number;
+  /** Turnos por jugar que se cancelan: a estos jugadores se les puede avisar por WhatsApp. */
+  upcoming: {
+    id: string;
+    startsAt: string;
+    endsAt: string;
+    customerName: string | null;
+    customerPhone: string | null;
+  }[];
+  /** Bloqueos por venir (lluvia, torneo…) que se borran. */
+  upcomingBlocks: number;
+  /** Turnos fijos activos que dejan de existir. */
+  recurring: { id: string; dayOfWeek: number; startMinute: number; label: string | null; customerName: string }[];
+}
+
+/**
+ * Borrado REAL de una cancha (decidido con el club el 2026-12-08): se van sus horarios, todos sus turnos (jugados y
+ * por jugar), bloqueos y turnos fijos. La base lo hace en cascada desde `courts`. No hay vuelta atrás.
+ */
+@Injectable()
+export class CourtDeletionService {
+  constructor(@InjectDataSource() private readonly ds: DataSource) {}
+
+  preview(clubId: string, courtId: string, now = new Date()): Promise<CourtDeletion> {
+    return this.summary(this.ds.manager, clubId, courtId, now);
+  }
+
+  /** Borra y devuelve lo que se borró, leído en la misma transacción (incluye un turno que entró recién). */
+  delete(clubId: string, courtId: string, now = new Date()): Promise<CourtDeletion> {
+    return this.ds.transaction(async (em) => {
+      // Mismo orden de locks que el editor y el job de turnos fijos (primero las reglas, después la cancha): al revés,
+      // Postgres corta uno por deadlock. Con la cancha lockeada, una reserva que entra espera y después falla.
+      if (!(await em.existsBy(Court, { id: courtId, clubId }))) throw notFound('No encontramos esa cancha.');
+      await em.find(RecurringBooking, {
+        select: { id: true },
+        where: { courtId, clubId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      const summary = await this.summary(em, clubId, courtId, now, true);
+      // El nivel de confianza de los jugadores sale de sus "vino" / "no vino": se guardan antes de borrar los turnos.
+      // Un turno que terminó y el job todavía no pasó a "completed" también cuenta como que vino.
+      await em.query(
+        `INSERT INTO customer_outcomes (club_id, customer_id, outcome, starts_at, marked_at, source)
+         SELECT club_id, customer_id, CASE status WHEN 'no_show' THEN 'no_show' ELSE 'attended' END,
+                starts_at, no_show_at, source
+         FROM bookings
+         WHERE court_id = $1 AND club_id = $2 AND kind = 'booking' AND customer_id IS NOT NULL
+           AND (status IN ('no_show', 'completed') OR (status = 'confirmed' AND ends_at <= $3))`,
+        [courtId, clubId, now],
+      );
+      await em.delete(Court, { id: courtId, clubId });
+      return summary;
+    });
+  }
+
+  private async summary(em: EntityManager, clubId: string, courtId: string, now: Date, lock = false) {
+    const court = await em.findOne(Court, {
+      where: { id: courtId, clubId },
+      ...(lock ? { lock: { mode: 'pessimistic_write' as const } } : {}),
+    });
+    if (!court) throw notFound('No encontramos esa cancha.');
+    const { timezone } = await em.findOneByOrFail(Club, { id: clubId });
+    const today = instantToLocalDate(now, timezone);
+    const [pastBookings, upcoming, upcomingBlocks, recurring] = await Promise.all([
+      em.countBy(Booking, { courtId, kind: 'booking', status: Not('cancelled'), startsAt: LessThanOrEqual(now) }),
+      em.find(Booking, {
+        where: { courtId, kind: 'booking', status: In(ACTIVE_STATUSES), startsAt: MoreThan(now) },
+        relations: { customer: true },
+        order: { startsAt: 'ASC' },
+      }),
+      em.countBy(Booking, { courtId, kind: 'block', status: In(ACTIVE_STATUSES), endsAt: MoreThan(now) }),
+      em.find(RecurringBooking, {
+        // Los que ya terminaron (endsOn pasado) no se cuentan: no hay a quién avisarle.
+        where: [
+          { courtId, active: true, endsOn: IsNull() },
+          { courtId, active: true, endsOn: MoreThanOrEqual(today) },
+        ],
+        relations: { customer: true },
+        order: { dayOfWeek: 'ASC', startMinute: 'ASC' },
+      }),
+    ]);
+    return {
+      courtName: court.name,
+      pastBookings,
+      upcoming: upcoming.map((b) => ({
+        id: b.id,
+        startsAt: b.startsAt.toISOString(),
+        endsAt: b.endsAt.toISOString(),
+        customerName: b.customer?.name ?? null,
+        customerPhone: b.customer?.phoneE164 ?? null,
+      })),
+      upcomingBlocks,
+      recurring: recurring.map((r) => ({
+        id: r.id,
+        dayOfWeek: r.dayOfWeek,
+        startMinute: r.startMinute,
+        label: r.label,
+        customerName: r.customer.name,
+      })),
+    };
+  }
+}

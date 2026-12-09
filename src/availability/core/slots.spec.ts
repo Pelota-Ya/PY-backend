@@ -87,6 +87,28 @@ describe('buildSlots', () => {
     ]);
   });
 
+  it('dice por qué no está disponible: ocupado, ya empezó o muy encima de la hora (para "llamá al club")', () => {
+    const now = at('19:45');
+    const slots = buildSlots({
+      ...base,
+      now,
+      rules: [rule('18:00', '23:00')],
+      slotMinutes: 60,
+      busy: [
+        { startsAt: at('18:00'), endsAt: at('19:00') },
+        { startsAt: at('22:00'), endsAt: at('23:00') },
+      ],
+    });
+    expect(slots.map((s) => [hhmm(s.startsAt), s.unavailable])).toEqual([
+      ['18:00', 'taken'], // ocupado gana aunque ya haya pasado
+      ['19:00', 'past'],
+      ['20:00', 'too_soon'], // empieza en 15 min (< 30): se reserva llamando
+      ['21:00', null],
+      ['22:00', 'taken'],
+    ]);
+    expect(slots.every((s) => s.available === (s.unavailable === null))).toBe(true);
+  });
+
   it('expresa los instantes en UTC correctos (las 21:00 de Argentina son las 00:00 UTC)', () => {
     const run = () =>
       buildSlots({ ...base, rules: [rule('21:00', '23:00')], slotMinutes: 60 }).map((s) => s.startsAt.toISOString());

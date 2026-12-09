@@ -1,30 +1,76 @@
 import { z } from 'zod';
 
+/** Claves secretas de prueba publicadas por Cloudflare (1x…, 2x…, 3x… + 31 ceros + AA): aprueban cualquier token. */
+export const TURNSTILE_TEST_SECRET = /^[123]x0{31}AA$/;
+
 /** Variables de entorno validadas al arrancar. Sin defaults para secretos: si falta algo, la API no levanta. */
-const schema = z.object({
-  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-  PORT: z.coerce.number().int().positive().default(3001),
-  DATABASE_URL: z.string().url(),
-  JWT_SECRET: z.string().min(32, 'JWT_SECRET tiene que tener al menos 32 caracteres'),
-  CORS_ORIGINS: z
-    .string()
-    .min(1)
-    .transform((s) => s.split(',').map((o) => o.trim())),
-  /** Proxies delante de la API (balanceador del hosting). 0 en local. Nunca true: permitiría falsificar X-Forwarded-For. */
-  TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
-});
+const schema = z
+  .object({
+    NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    PORT: z.coerce.number().int().positive().default(3001),
+    DATABASE_URL: z.string().url(),
+    JWT_SECRET: z.string().min(32, 'JWT_SECRET tiene que tener al menos 32 caracteres'),
+    /** Cifra los secretos del 2FA del admin. 32 bytes en base64url. Si se cambia, cada uno configura la app de nuevo. */
+    TOTP_ENCRYPTION_KEY: z
+      .string()
+      .refine((s) => /^[A-Za-z0-9_-]+$/.test(s) && Buffer.from(s, 'base64url').length === 32, {
+        message: 'TOTP_ENCRYPTION_KEY tiene que ser de 32 bytes en base64url (ver .env.example)',
+      }),
+    CORS_ORIGINS: z
+      .string()
+      .min(1)
+      .transform((s) => s.split(',').map((o) => o.trim())),
+    /** Proxies delante de la API (balanceador del hosting). 0 en local. Nunca true: permitiría falsificar X-Forwarded-For. */
+    TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
+    /** Clave secreta de Cloudflare Turnstile (captcha al reservar). En local/CI, la clave de prueba de .env.example. */
+    TURNSTILE_SECRET_KEY: z.string().min(1, 'Falta TURNSTILE_SECRET_KEY (ver .env.example)'),
+    /** Dominios desde los que se aceptan captchas (ej. canchaya.com.ar). Obligatorio en producción. */
+    TURNSTILE_ALLOWED_HOSTNAMES: z
+      .string()
+      .optional()
+      .transform((s) =>
+        s
+          ? s
+              .split(',')
+              .map((h) => h.trim().toLowerCase())
+              .filter(Boolean)
+          : [],
+      ),
+  })
+  .superRefine((e, ctx) => {
+    if (e.NODE_ENV !== 'production') return;
+    // Las claves de prueba de Cloudflare aprueban cualquier token: en producción apagarían el captcha sin avisar.
+    if (TURNSTILE_TEST_SECRET.test(e.TURNSTILE_SECRET_KEY)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['TURNSTILE_SECRET_KEY'],
+        message: 'es una clave de PRUEBA de Cloudflare: en producción va la clave secreta real del sitio',
+      });
+    }
+    if (!e.TURNSTILE_ALLOWED_HOSTNAMES.length) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['TURNSTILE_ALLOWED_HOSTNAMES'],
+        message: 'en producción hay que indicar los dominios del sitio (ej. canchaya.com.ar)',
+      });
+    }
+  });
 
 export type Env = z.infer<typeof schema>;
 
 let cached: Env | undefined;
 
-export function env(): Env {
-  if (cached) return cached;
-  const parsed = schema.safeParse(process.env);
+/** Valida un conjunto de variables (exportado para testear las reglas de producción). */
+export function parseEnv(source: Record<string, string | undefined>): Env {
+  const parsed = schema.safeParse(source);
   if (!parsed.success) {
     const detail = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('\n  ');
     throw new Error(`Variables de entorno inválidas (revisá .env contra .env.example):\n  ${detail}`);
   }
-  cached = parsed.data;
+  return parsed.data;
+}
+
+export function env(): Env {
+  cached ??= parseEnv(process.env);
   return cached;
 }

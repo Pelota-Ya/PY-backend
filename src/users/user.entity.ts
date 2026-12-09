@@ -12,6 +12,10 @@ export class User extends BaseEntity {
   @Column()
   name!: string;
 
+  /** Celular en E.164. Lo carga el equipo al dar de alta al dueño. */
+  @Column({ type: 'varchar', nullable: true })
+  phone!: string | null;
+
   @Column({ select: false })
   passwordHash!: string;
 
@@ -21,4 +25,29 @@ export class User extends BaseEntity {
 
   @Column({ default: true })
   active!: boolean;
+
+  /** Secreto del 2FA del admin, cifrado (totp-crypto). Puede existir sin activar: configuración a medio hacer. */
+  @Column({ type: 'text', nullable: true, select: false })
+  totpSecret!: string | null;
+
+  /** null = todavía no configuró la app de autenticación. */
+  @Column({ type: 'timestamptz', nullable: true })
+  totpEnabledAt!: Date | null;
+
+  /** Último paso de 30 s usado: el mismo código no sirve dos veces. */
+  @Column({
+    type: 'bigint',
+    nullable: true,
+    select: false,
+    transformer: { to: (v: number | null) => v, from: (v: string | null) => (v === null ? null : Number(v)) },
+  })
+  totpLastStep!: number | null;
+
+  /** Hashes de los códigos de respaldo que quedan sin usar. */
+  @Column({ type: 'text', array: true, default: () => "'{}'", select: false })
+  totpBackupCodes!: string[];
+
+  /** Sube con "Cerrar todas las sesiones": las sesiones del admin con otra versión dejan de valer. */
+  @Column({ type: 'int', default: 0 })
+  sessionVersion!: number;
 }

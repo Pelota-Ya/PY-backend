@@ -5,12 +5,21 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ApiError } from '@/common/api-error';
 import { User } from '@/users/user.entity';
-import { type AuthedRequest, SESSION_COOKIE, type SessionPayload } from './auth.types';
-import { IS_PUBLIC } from './decorators';
+import {
+  ADMIN_AUDIENCE,
+  ADMIN_SESSION_COOKIE,
+  type AuthedRequest,
+  SESSION_COOKIE,
+  type SessionPayload,
+} from './auth.types';
+import { IS_ADMIN_AREA, IS_PUBLIC } from './decorators';
 
 const unauthorized = () => new ApiError(HttpStatus.UNAUTHORIZED, 'UNAUTHORIZED', 'Iniciá sesión para continuar.');
 
-/** Guard global (default-deny): toda ruta exige sesión salvo @Public(). Relee el usuario en cada request. */
+/**
+ * Guard global (default-deny): toda ruta exige sesión salvo @Public(). Relee el usuario en cada request.
+ * Dos mundos que no se mezclan: las rutas @AdminArea() solo aceptan la sesión del equipo, y el resto solo la del panel.
+ */
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
   constructor(
@@ -22,7 +31,8 @@ export class JwtAuthGuard implements CanActivate {
   async canActivate(ctx: ExecutionContext): Promise<boolean> {
     if (this.reflector.getAllAndOverride<boolean>(IS_PUBLIC, [ctx.getHandler(), ctx.getClass()])) return true;
     const req = ctx.switchToHttp().getRequest<AuthedRequest>();
-    const token: unknown = req.cookies?.[SESSION_COOKIE];
+    const admin = !!this.reflector.getAllAndOverride<boolean>(IS_ADMIN_AREA, [ctx.getHandler(), ctx.getClass()]);
+    const token: unknown = req.cookies?.[admin ? ADMIN_SESSION_COOKIE : SESSION_COOKIE];
     if (typeof token !== 'string') throw unauthorized();
     let payload: SessionPayload;
     try {
@@ -30,8 +40,11 @@ export class JwtAuthGuard implements CanActivate {
     } catch {
       throw unauthorized();
     }
+    if (payload.aud !== (admin ? ADMIN_AUDIENCE : undefined)) throw unauthorized();
     const user = await this.users.findOneBy({ id: payload.sub, active: true });
-    if (!user) throw unauthorized();
+    if (!user || (admin && !user.platformRole)) throw unauthorized();
+    // "Cerrar todas las sesiones" sube la versión: las sesiones del admin emitidas antes dejan de valer.
+    if (admin && payload.sv !== user.sessionVersion) throw unauthorized();
     req.user = user;
     return true;
   }

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Ip, Param, Post, Query } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -8,10 +8,14 @@ import { publicBookingView } from '@/bookings/booking.views';
 import { PublicBookingsService } from '@/bookings/public-bookings.service';
 import { ClubsService } from '@/clubs/clubs.service';
 import { notFound } from '@/common/api-error';
+import { TurnstileService } from '@/common/turnstile.service';
 import { Court } from '@/courts/court.entity';
 import { AvailabilityQueryDto, CreatePublicBookingDto } from './public.dto';
 
 const TOKEN_RE = /^[A-Za-z0-9_-]{40,60}$/;
+
+/** Reservas por minuto desde una misma conexión (lo usa también el test del límite). */
+export const BOOKINGS_PER_MINUTE = 5;
 
 /** Rutas del jugador sin cuenta. Nunca devuelven datos de otros jugadores (la grilla dice "ocupado", no quién). */
 @Public()
@@ -22,6 +26,7 @@ export class PublicController {
     private readonly clubs: ClubsService,
     private readonly availability: AvailabilityService,
     private readonly bookings: PublicBookingsService,
+    private readonly turnstile: TurnstileService,
     @InjectRepository(Court) private readonly courts: Repository<Court>,
   ) {}
 
@@ -43,6 +48,7 @@ export class PublicController {
       timezone: club.timezone,
       cancellationHours: club.cancellationHours,
       bookingWindowDays: club.bookingWindowDays,
+      playersChooseCourt: club.playersChooseCourt,
       today: this.availability.today(club),
       sports,
       courts: courts.map((c) => {
@@ -79,20 +85,23 @@ export class PublicController {
           endsAt: s.endsAt.toISOString(),
           price: s.price,
           available: s.available,
+          unavailable: s.unavailable,
         })),
       })),
     };
   }
 
-  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Throttle({ default: { limit: BOOKINGS_PER_MINUTE, ttl: 60_000 } })
   @Post('clubs/:slug/bookings')
-  async book(@Param('slug') slug: string, @Body() dto: CreatePublicBookingDto) {
+  async book(@Param('slug') slug: string, @Body() dto: CreatePublicBookingDto, @Ip() ip: string) {
     const club = await this.clubs.findPublicBySlug(slug);
+    await this.turnstile.verify(dto.turnstileToken, ip);
     const { manageToken, booking } = await this.bookings.create(club, {
       courtId: dto.courtId,
       startsAt: new Date(dto.startsAt),
       name: dto.name,
       phone: dto.phone,
+      wantsRecurring: dto.wantsRecurring ?? false,
     });
     return { manageToken, ...publicBookingView(booking) };
   }
