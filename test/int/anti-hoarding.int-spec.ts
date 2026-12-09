@@ -25,7 +25,7 @@ import { User } from '@/users/user.entity';
 
 const TZ = 'America/Argentina/Buenos_Aires';
 const SLUGS = ['test-int-acapara', 'test-int-acapara-otro'];
-const APPROVER_EMAIL = 'test-int-acapara@canchaya.test';
+const APPROVER_EMAIL = 'test-int-acapara@pelotaya.test';
 
 describe('Freno al acaparamiento (Postgres)', () => {
   let app: INestApplication;

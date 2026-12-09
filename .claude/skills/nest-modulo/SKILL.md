@@ -1,6 +1,6 @@
 ---
 name: nest-modulo
-description: Crea o extiende un módulo de dominio de NestJS en cancha-ya-api (entity, DTOs, service, controller, tests) siguiendo las convenciones del proyecto. Usar al agregar un recurso nuevo (canchas, franjas, turnos fijos, clientes…) o al sumar endpoints a un módulo existente.
+description: Crea o extiende un módulo de dominio de NestJS en pelota-ya-api (entity, DTOs, service, controller, tests) siguiendo las convenciones del proyecto. Usar al agregar un recurso nuevo (canchas, franjas, turnos fijos, clientes…) o al sumar endpoints a un módulo existente.
 argument-hint: [nombre-del-modulo]
 ---
 

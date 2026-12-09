@@ -51,9 +51,9 @@ export function verify(secret: Buffer, code: string, now: Date, lastStep: number
   return null;
 }
 
-/** Lo que va en el QR: la app lo lee y queda configurada con el nombre "Cancha Ya Admin (email)". */
+/** Lo que va en el QR: la app lo lee y queda configurada con el nombre "Pelota Ya Admin (email)". */
 export function otpauthUrl(secret: Buffer, email: string): string {
-  const issuer = 'Cancha Ya Admin';
+  const issuer = 'Pelota Ya Admin';
   const label = encodeURIComponent(`${issuer}:${email}`);
   const q = new URLSearchParams({ secret: base32Encode(secret), issuer, algorithm: 'SHA1', digits: '6', period: '30' });
   return `otpauth://totp/${label}?${q.toString()}`;

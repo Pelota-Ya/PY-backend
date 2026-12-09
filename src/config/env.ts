@@ -21,18 +21,18 @@ const schema = z
       .min(1)
       .transform((s) => s.split(',').map((o) => o.trim())),
     /**
-     * Dominio de la cookie de aviso de sesión (cy_panel / cy_admin, sin token) para que el panel y el admin, en otros
+     * Dominio de la cookie de aviso de sesión (py_panel / py_admin, sin token) para que el panel y el admin, en otros
      * subdominios, la vean en su middleware. El token no se comparte. Vacío en local. Obligatorio en producción.
      */
     COOKIE_DOMAIN: z
       .string()
-      .regex(/^\.?([a-z0-9-]+\.)+[a-z]{2,}$/, 'COOKIE_DOMAIN tiene que ser un dominio, ej. .canchaya.com.ar')
+      .regex(/^\.?([a-z0-9-]+\.)+[a-z]{2,}$/, 'COOKIE_DOMAIN tiene que ser un dominio, ej. .pelotaya.com.ar')
       .optional(),
     /** Proxies delante de la API (balanceador del hosting). 0 en local. Nunca true: permitiría falsificar X-Forwarded-For. */
     TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
     /** Clave secreta de Cloudflare Turnstile (captcha al reservar). En local/CI, la clave de prueba de .env.example. */
     TURNSTILE_SECRET_KEY: z.string().min(1, 'Falta TURNSTILE_SECRET_KEY (ver .env.example)'),
-    /** Dominios desde los que se aceptan captchas (ej. canchaya.com.ar). Obligatorio en producción. */
+    /** Dominios desde los que se aceptan captchas (ej. pelotaya.com.ar). Obligatorio en producción. */
     TURNSTILE_ALLOWED_HOSTNAMES: z
       .string()
       .optional()
@@ -59,14 +59,14 @@ const schema = z
       ctx.addIssue({
         code: 'custom',
         path: ['COOKIE_DOMAIN'],
-        message: 'en producción hay que indicar el dominio de la cookie (ej. .canchaya.com.ar); sin él, el panel no ve la sesión',
+        message: 'en producción hay que indicar el dominio de la cookie (ej. .pelotaya.com.ar); sin él, el panel no ve la sesión',
       });
     }
     if (!e.TURNSTILE_ALLOWED_HOSTNAMES.length) {
       ctx.addIssue({
         code: 'custom',
         path: ['TURNSTILE_ALLOWED_HOSTNAMES'],
-        message: 'en producción hay que indicar los dominios del sitio (ej. canchaya.com.ar)',
+        message: 'en producción hay que indicar los dominios del sitio (ej. pelotaya.com.ar)',
       });
     }
   });

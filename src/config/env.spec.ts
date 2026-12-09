@@ -5,7 +5,7 @@ const base = {
   DATABASE_URL: 'postgres://u:p@localhost:5432/db',
   JWT_SECRET: 'x'.repeat(48),
   TOTP_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64url'),
-  CORS_ORIGINS: 'https://panel.canchaya.com.ar',
+  CORS_ORIGINS: 'https://panel.pelotaya.com.ar',
 };
 
 describe('TURNSTILE_TEST_SECRET', () => {
@@ -31,8 +31,8 @@ describe('parseEnv: reglas de producción de Turnstile', () => {
         ...base,
         NODE_ENV: 'production',
         TURNSTILE_SECRET_KEY: TEST_KEY,
-        TURNSTILE_ALLOWED_HOSTNAMES: 'canchaya.com.ar',
-        COOKIE_DOMAIN: '.canchaya.com.ar',
+        TURNSTILE_ALLOWED_HOSTNAMES: 'pelotaya.com.ar',
+        COOKIE_DOMAIN: '.pelotaya.com.ar',
       }),
     ).toThrow(/TURNSTILE_SECRET_KEY/);
   });
@@ -48,10 +48,10 @@ describe('parseEnv: reglas de producción de Turnstile', () => {
       ...base,
       NODE_ENV: 'production',
       TURNSTILE_SECRET_KEY: '0x-real-secret',
-      TURNSTILE_ALLOWED_HOSTNAMES: 'CanchaYa.com.ar, www.canchaya.com.ar',
-      COOKIE_DOMAIN: '.canchaya.com.ar',
+      TURNSTILE_ALLOWED_HOSTNAMES: 'PelotaYa.com.ar, www.pelotaya.com.ar',
+      COOKIE_DOMAIN: '.pelotaya.com.ar',
     });
-    expect(e.TURNSTILE_ALLOWED_HOSTNAMES).toEqual(['canchaya.com.ar', 'www.canchaya.com.ar']);
+    expect(e.TURNSTILE_ALLOWED_HOSTNAMES).toEqual(['pelotaya.com.ar', 'www.pelotaya.com.ar']);
   });
 });
 
@@ -60,7 +60,7 @@ describe('parseEnv: COOKIE_DOMAIN', () => {
     ...base,
     NODE_ENV: 'production',
     TURNSTILE_SECRET_KEY: '0x-real-secret',
-    TURNSTILE_ALLOWED_HOSTNAMES: 'canchaya.com.ar',
+    TURNSTILE_ALLOWED_HOSTNAMES: 'pelotaya.com.ar',
   };
 
   it('en local es opcional', () => {
@@ -72,10 +72,10 @@ describe('parseEnv: COOKIE_DOMAIN', () => {
   });
 
   it('rechaza algo que no es un dominio', () => {
-    expect(() => parseEnv({ ...prod, COOKIE_DOMAIN: 'https://canchaya.com.ar' })).toThrow(/COOKIE_DOMAIN/);
+    expect(() => parseEnv({ ...prod, COOKIE_DOMAIN: 'https://pelotaya.com.ar' })).toThrow(/COOKIE_DOMAIN/);
   });
 
   it('acepta el dominio con punto adelante', () => {
-    expect(parseEnv({ ...prod, COOKIE_DOMAIN: '.canchaya.com.ar' }).COOKIE_DOMAIN).toBe('.canchaya.com.ar');
+    expect(parseEnv({ ...prod, COOKIE_DOMAIN: '.pelotaya.com.ar' }).COOKIE_DOMAIN).toBe('.pelotaya.com.ar');
   });
 });

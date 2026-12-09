@@ -95,8 +95,8 @@ describe('Admin: clubes', () => {
 
     it('la sesión del panel no abre el admin ni la del admin el panel, aunque se cambie el nombre de la cookie', async () => {
       const panel = (await login('/auth/login', mail('boss'))).cookie;
-      const asAdmin = panel.replace('cy_session=', 'cy_admin_session=');
-      const asPanel = cookies.boss.replace('cy_admin_session=', 'cy_session=');
+      const asAdmin = panel.replace('py_session=', 'py_admin_session=');
+      const asPanel = cookies.boss.replace('py_admin_session=', 'py_session=');
       for (const cookie of [panel, asAdmin]) {
         expect((await http().get('/admin/clubs').set('Cookie', cookie)).status).toBe(401);
       }

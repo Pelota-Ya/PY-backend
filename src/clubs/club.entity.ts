@@ -8,7 +8,7 @@ export class Club extends BaseEntity {
   @Column()
   name!: string;
 
-  /** Link público: canchaya.com.ar/<slug>. */
+  /** Link público: pelotaya.com.ar/<slug>. */
   @Column({ unique: true })
   slug!: string;
 

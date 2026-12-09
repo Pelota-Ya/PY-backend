@@ -16,8 +16,8 @@ export const sessionCookieOptions = (): CookieOptions => ({
  */
 const markerCookieOptions = (): CookieOptions => ({ ...sessionCookieOptions(), domain: env().COOKIE_DOMAIN });
 
-/** Pares token → aviso: cy_session → cy_panel (panel del club), cy_admin_session → cy_admin (backoffice). */
-export const SESSION_MARKERS = { [SESSION_COOKIE]: 'cy_panel', [ADMIN_SESSION_COOKIE]: 'cy_admin' } as const;
+/** Pares token → aviso: py_session → py_panel (panel del club), py_admin_session → py_admin (backoffice). */
+export const SESSION_MARKERS = { [SESSION_COOKIE]: 'py_panel', [ADMIN_SESSION_COOKIE]: 'py_admin' } as const;
 type SessionCookie = keyof typeof SESSION_MARKERS;
 
 export function setSession(res: Response, name: SessionCookie, token: string, maxAge: number) {
