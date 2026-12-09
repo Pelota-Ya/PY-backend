@@ -1,13 +1,12 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
-import { And, DataSource, LessThan, MoreThanOrEqual, Repository } from 'typeorm';
+import { DataSource, Repository } from 'typeorm';
 import { AvailabilityService } from '@/availability/availability.service';
-import { instantToLocalDate, isValidLocalDate } from '@/availability/core/local-time';
+import { instantToLocalDate } from '@/availability/core/local-time';
 import type { Club } from '@/clubs/club.entity';
 import { ApiError, notFound } from '@/common/api-error';
 import { Court } from '@/courts/court.entity';
 import { CustomersService } from '@/customers/customers.service';
-import { RecurringConflict } from '@/recurring-bookings/recurring-conflict.entity';
 import { Booking } from './booking.entity';
 import { cancelIfActive, insertBooking } from './booking-insert';
 
@@ -28,36 +27,9 @@ export class PanelBookingsService {
     @InjectDataSource() private readonly ds: DataSource,
     @InjectRepository(Booking) private readonly bookings: Repository<Booking>,
     @InjectRepository(Court) private readonly courts: Repository<Court>,
-    @InjectRepository(RecurringConflict) private readonly conflicts: Repository<RecurringConflict>,
     private readonly availability: AvailabilityService,
     private readonly customers: CustomersService,
   ) {}
-
-  /**
-   * Agenda de la JORNADA `date`: horarios de las franjas que abren ese día + reservas y bloqueos que empiezan
-   * dentro de la jornada (la madrugada de una franja nocturna queda en el día en que abrió, no en el siguiente).
-   */
-  async agenda(club: Club, date: string) {
-    if (!isValidLocalDate(date)) throw new ApiError(HttpStatus.BAD_REQUEST, 'BAD_DATE', 'La fecha no es válida.');
-    const days = await this.availability.day(club, date, { ignoreLead: true });
-    const { from, to } = this.availability.journeyWindow(
-      club,
-      date,
-      days.map((d) => d.court),
-    );
-    const [bookings, conflicts] = await Promise.all([
-      this.bookings.find({
-        where: { clubId: club.id, startsAt: And(MoreThanOrEqual(from), LessThan(to)) },
-        relations: { customer: true },
-        order: { startsAt: 'ASC' },
-      }),
-      this.conflicts.find({
-        where: { clubId: club.id, resolved: false, startsAt: And(MoreThanOrEqual(from), LessThan(to)) },
-        relations: { recurringBooking: { customer: true } },
-      }),
-    ]);
-    return { days, bookings, conflicts };
-  }
 
   /**
    * Turno cargado por el encargado (teléfono, mostrador) o bloqueo. Duración libre en múltiplos de 15 min.
