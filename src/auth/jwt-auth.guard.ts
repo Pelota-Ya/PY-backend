@@ -43,8 +43,8 @@ export class JwtAuthGuard implements CanActivate {
     if (payload.aud !== (admin ? ADMIN_AUDIENCE : undefined)) throw unauthorized();
     const user = await this.users.findOneBy({ id: payload.sub, active: true });
     if (!user || (admin && !user.platformRole)) throw unauthorized();
-    // "Cerrar todas las sesiones" sube la versión: las sesiones del admin emitidas antes dejan de valer.
-    if (admin && payload.sv !== user.sessionVersion) throw unauthorized();
+    // Cambiar la contraseña o "Cerrar todas las sesiones" sube la versión: las sesiones emitidas antes dejan de valer.
+    if (payload.sv !== user.sessionVersion) throw unauthorized();
     req.user = user;
     return true;
   }

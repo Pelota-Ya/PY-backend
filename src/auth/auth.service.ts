@@ -40,7 +40,7 @@ export class AuthService {
   async login(email: string, password: string): Promise<{ token: string; user: User }> {
     const user = await this.verifyCredentials(email, password);
     if (!user) throw badCredentials();
-    const payload: SessionPayload = { sub: user.id };
+    const payload: SessionPayload = { sub: user.id, sv: user.sessionVersion };
     return { token: await this.jwt.signAsync(payload), user };
   }
 

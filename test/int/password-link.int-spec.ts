@@ -5,6 +5,7 @@
 import 'dotenv/config';
 import { type INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import * as bcrypt from 'bcryptjs';
 import cookieParser from 'cookie-parser';
 import request from 'supertest';
 import { DataSource, In } from 'typeorm';
@@ -13,7 +14,8 @@ import { ApiExceptionFilter } from '@/common/api-exception.filter';
 import { User } from '@/users/user.entity';
 
 const mail = (who: string) => `${who}@test-password-link.test`;
-const PEOPLE = ['sin-clave'].map(mail);
+const PASSWORD = 'una-clave-de-prueba';
+const PEOPLE = ['sin-clave', 'con-sesion'].map(mail);
 
 describe('Link de contraseña del dueño', () => {
   let app: INestApplication;
@@ -36,6 +38,20 @@ describe('Link de contraseña del dueño', () => {
   afterAll(async () => {
     await clean();
     await app.close();
+  });
+
+  describe('sesiones del panel', () => {
+    it('subir la versión de sesión saca a las sesiones del panel abiertas antes', async () => {
+      await ds
+        .getRepository(User)
+        .save({ email: mail('con-sesion'), name: 'Con Sesión', passwordHash: await bcrypt.hash(PASSWORD, 4) });
+      const login = await http().post('/auth/login').send({ email: mail('con-sesion'), password: PASSWORD });
+      const cookie = (login.headers['set-cookie']?.[0] ?? '').split(';')[0];
+      expect((await http().get('/auth/me').set('Cookie', cookie)).status).toBe(200);
+
+      await ds.getRepository(User).increment({ email: mail('con-sesion') }, 'sessionVersion', 1);
+      expect((await http().get('/auth/me').set('Cookie', cookie)).status).toBe(401);
+    });
   });
 
   describe('dueño sin contraseña', () => {
