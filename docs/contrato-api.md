@@ -114,12 +114,13 @@ Cookie propia `py_admin_session` (httpOnly, 8 h). La sesión del panel no sirve 
 
 Errores del segundo paso: 401 `BAD_CODE` (código mal o ya usado: cada código de la app sirve una vez; se acepta el anterior y el siguiente, ±30 s), 401 `TWO_FACTOR_EXPIRED` (sin pase o vencido: volver a la contraseña), 429 `TOO_MANY_ATTEMPTS` (10 códigos mal en 15 min por persona). setup, confirm y verify: 5 por minuto. Perdió el celular y los códigos: `npm run admin:reset-2fa -- email` (en la API, con acceso a la base).
 | GET | `/admin/stats/overview` · `/admin/system/checks` | Inicio del admin. |
-| GET | `/admin/clubs?q&lifecycle&atRisk=true&page` | `{ items[ClubSummary], total, page, pageSize }`. |
-| GET | `/admin/clubs/:id` | Ficha: datos, `notes` (internas), `owners`, `courts` con su `schedule`, `onboarding`. |
-| POST | `/admin/clubs` | `{ id, name, slug, address, city, phone?, cancellationHours, notes?, owner?: Owner }`. `id` es un UUID que genera el formulario: repetir el alta con el mismo `id` no crea otro club. `SLUG_TAKEN` (409), `OWNER_PASSWORD` y `OWNER_EXISTS` (400). Queda en `onboarding`. |
+| GET | `/admin/clubs?q&lifecycle&atRisk=true&page` | `{ items[ClubSummary], total, page, pageSize }`. `ClubSummary.ownerWithoutPassword`: algún dueño todavía no eligió su contraseña (el club está incompleto). |
+| GET | `/admin/clubs/:id` | Ficha: datos, `notes` (internas), `owners[{ id, name, email, phone, hasPassword }]`, `courts` con su `schedule`, `onboarding` (incluye `owner_password`: "El dueño eligió su contraseña"). |
+| POST | `/admin/clubs` | `{ id, name, slug, address, city, phone?, cancellationHours, notes?, owner?: Owner }`. `id` es un UUID que genera el formulario: repetir el alta con el mismo `id` no crea otro club. `SLUG_TAKEN` (409), `OWNER_PASSWORD` (contraseña de menos de 8) y `OWNER_EXISTS` (400). Queda en `onboarding`. Sin `password`, el dueño se crea sin contraseña y no entra hasta usar el link. |
 | PUT | `/admin/clubs/:id` | Los mismos datos, sin `id` ni `owner`, más `reason`. |
 | PATCH | `/admin/clubs/:id/lifecycle` | `{ lifecycle, reason }`. La baja es `churned`: no se borra nada. |
-| POST | `/admin/clubs/:id/owners` | `Owner = { name, email, phone?, password? }`. Si el email ya tiene usuario, va sin `password`: se lo suma y conserva la suya (y su nombre). 409 `OWNER_ALREADY_IN_CLUB` si ya es dueño de ese club. |
+| POST | `/admin/clubs/:id/owners` | `Owner = { name, email, phone?, password? }`. `password` es opcional: sin ella, el dueño elige la suya con el link. Si el email ya tiene usuario, va sin `password`: se lo suma y conserva la suya (y su nombre). 409 `OWNER_ALREADY_IN_CLUB` si ya es dueño de ese club. |
+| POST | `/admin/clubs/:id/owners/:userId/password-link` | Todo el equipo (superadmin, support, sales). `{ reason }` → `{ token, expiresAt, owner: { name, phone } }`. El admin arma el link `<panel>/clave/<token>` y lo manda por WhatsApp. Vence a las 72 h, sirve una vez y anula el anterior. Se audita (`password_link_created`) con el motivo y sin el link. 404 si ese usuario no es dueño de ese club. |
 | POST | `/admin/clubs/:id/courts` | `{ id, name, description?, sportCode, slotMinutes, schedule[{ days, startMinute, endMinute, price }] }`. `SCHEDULE_OVERLAP`, `BAD_SCHEDULE` (400). |
 | PUT | `/admin/clubs/:id/courts/:courtId` | Lo mismo, sin `id`, más `active` y `reason`. Reemplaza los horarios. `COURT_HAS_BOOKINGS` (409) al desactivar con turnos por jugar o turnos fijos. |
 

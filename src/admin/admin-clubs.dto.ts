@@ -84,7 +84,7 @@ export class OwnerDto {
   @MaxLength(30, { message: 'El teléfono puede tener hasta 30 caracteres.' })
   phone?: string;
 
-  /** Obligatoria si el email no tiene usuario. Si ya existe, se conserva la que tenía. */
+  /** Opcional: sin ella el dueño no entra hasta elegirla con el link. Si el email ya tiene usuario, se conserva la suya. */
   @IsOptional()
   @IsString()
   @MaxLength(72, { message: 'La contraseña puede tener hasta 72 caracteres.' })
@@ -117,6 +117,15 @@ export class LifecycleDto {
   @IsIn(LIFECYCLES, { message: 'Estado inválido.' })
   lifecycle!: ClubLifecycle;
 
+  @Trim()
+  @IsString()
+  @MinLength(3, REASON)
+  @MaxLength(200, REASON_MAX)
+  reason!: string;
+}
+
+/** Generar el link de contraseña equivale a resetearla: va con motivo, que queda en la auditoría. */
+export class PasswordLinkDto {
   @Trim()
   @IsString()
   @MinLength(3, REASON)

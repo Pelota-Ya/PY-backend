@@ -13,6 +13,7 @@ export type AuditAction =
   | 'club_updated'
   | 'club_lifecycle'
   | 'club_owner_added'
+  | 'password_link_created'
   | 'court_created'
   | 'court_updated';
 

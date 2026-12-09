@@ -3,6 +3,7 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import * as bcrypt from 'bcryptjs';
 import { DataSource, type EntityManager } from 'typeorm';
 import { BCRYPT_ROUNDS } from '@/auth/auth.service';
+import { PasswordLinkService } from '@/auth/password-link/password-link.service';
 import { Club, type ClubLifecycle } from '@/clubs/club.entity';
 import { ClubMember } from '@/clubs/club-member.entity';
 import { ApiError, isPgError, notFound, PG } from '@/common/api-error';
@@ -24,6 +25,7 @@ export class AdminClubsService {
   constructor(
     @InjectDataSource() private readonly ds: DataSource,
     private readonly courts: CourtEditorService,
+    private readonly passwordLinks: PasswordLinkService,
   ) {}
 
   async create(dto: CreateClubDto, actor: Actor): Promise<string> {
@@ -76,6 +78,29 @@ export class AdminClubsService {
     });
   }
 
+  /**
+   * Link para que un dueño elija su contraseña (alta sin contraseña u olvido). Equivale a resetearla: va con motivo
+   * y se audita sin el link. Anula el link anterior.
+   */
+  async createPasswordLink(clubId: string, userId: string, reason: string, actor: Actor) {
+    return this.ds.transaction(async (em) => {
+      const owner = await em.findOne(ClubMember, {
+        where: { clubId, userId, role: 'owner' },
+        relations: { user: true },
+      });
+      if (!owner) throw notFound('Ese usuario no es dueño de este club.');
+      const link = await this.passwordLinks.create(userId, new Date(), em);
+      const { name, email, phone } = owner.user;
+      await audit(em, actor, {
+        action: 'password_link_created',
+        clubId,
+        reason,
+        detail: { userId, email, expiresAt: link.expiresAt },
+      });
+      return { ...link, owner: { name, phone } };
+    });
+  }
+
   /** Valida y hashea ANTES de abrir la transacción (bcrypt es lento a propósito). */
   private async prepareOwner({ password, ...o }: OwnerDto) {
     const email = o.email.toLowerCase();
@@ -84,7 +109,7 @@ export class AdminClubsService {
       .createQueryBuilder('u')
       .where('lower(u.email) = :email', { email })
       .getExists();
-    if (!exists && (password?.length ?? 0) < MIN_PASSWORD) {
+    if (!exists && password && password.length < MIN_PASSWORD) {
       throw bad('OWNER_PASSWORD', `La contraseña del dueño necesita al menos ${MIN_PASSWORD} caracteres.`);
     }
     if (exists && password) {
@@ -94,12 +119,14 @@ export class AdminClubsService {
       );
     }
     return {
+      isNew: !exists,
       name: o.name,
       email,
       phone: o.phone
         ? normalizeOrFail(o.phone, 'OWNER_PHONE', 'Revisá el celular del dueño: tiene que ser un número argentino.')
         : null,
-      passwordHash: exists ? null : await bcrypt.hash(password!, BCRYPT_ROUNDS),
+      // Sin contraseña: el dueño la elige con el link que le manda el equipo.
+      passwordHash: !exists && password ? await bcrypt.hash(password, BCRYPT_ROUNDS) : null,
     };
   }
 
@@ -111,9 +138,10 @@ export class AdminClubsService {
     actor: Actor,
   ) {
     let user = await em.createQueryBuilder(User, 'u').where('lower(u.email) = :email', { email: o.email }).getOne();
+    const { isNew, ...fields } = o;
     if (!user) {
-      if (!o.passwordHash) throw conflict('OWNER_CHANGED', 'Ese usuario se acaba de borrar. Probá de nuevo.');
-      user = await em.save(em.create(User, { ...o, passwordHash: o.passwordHash }));
+      if (!isNew) throw conflict('OWNER_CHANGED', 'Ese usuario se acaba de borrar. Probá de nuevo.');
+      user = await em.save(em.create(User, fields));
     }
     // Sumarlo dos veces no es un cambio: sin esto decía "Dueño agregado" y dejaba otra entrada en la auditoría.
     if (await em.existsBy(ClubMember, { userId: user.id, clubId, role: 'owner' }))
@@ -123,7 +151,7 @@ export class AdminClubsService {
     await audit(em, actor, {
       action: 'club_owner_added',
       clubId,
-      detail: { userId: user.id, email: user.email, newUser: !!o.passwordHash },
+      detail: { userId: user.id, email: user.email, newUser: isNew, withPassword: !!o.passwordHash },
     });
   }
 

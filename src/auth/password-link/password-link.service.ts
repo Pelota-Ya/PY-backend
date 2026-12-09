@@ -16,12 +16,14 @@ export const linkInvalid = () =>
 export class PasswordLinkService {
   constructor(private readonly ds: DataSource) {}
 
-  /** Crea el link del usuario y anula el anterior, si había. */
-  async create(userId: string, now = new Date()): Promise<{ token: string; expiresAt: Date }> {
+  /** Crea el link del usuario y anula el anterior, si había. `em`: la transacción de quien lo audita. */
+  async create(
+    userId: string,
+    now = new Date(),
+    em: EntityManager = this.ds.manager,
+  ): Promise<{ token: string; expiresAt: Date }> {
     const { token, hash, expiresAt } = newLinkToken(now);
-    await this.ds
-      .getRepository(User)
-      .update({ id: userId }, { passwordLinkHash: hash, passwordLinkExpiresAt: expiresAt });
+    await em.update(User, { id: userId }, { passwordLinkHash: hash, passwordLinkExpiresAt: expiresAt });
     return { token, expiresAt };
   }
 
