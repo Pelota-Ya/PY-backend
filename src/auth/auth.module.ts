@@ -10,6 +10,7 @@ import { AuthService } from './auth.service';
 import { SESSION_HOURS } from './auth.types';
 import { ClubAccessGuard } from './club-access.guard';
 import { JwtAuthGuard } from './jwt-auth.guard';
+import { PasswordLinkService } from './password-link/password-link.service';
 
 @Global()
 @Module({
@@ -20,7 +21,7 @@ import { JwtAuthGuard } from './jwt-auth.guard';
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, ClubAccessGuard, { provide: APP_GUARD, useClass: JwtAuthGuard }],
-  exports: [AuthService, ClubAccessGuard, JwtModule, TypeOrmModule],
+  providers: [AuthService, PasswordLinkService, ClubAccessGuard, { provide: APP_GUARD, useClass: JwtAuthGuard }],
+  exports: [AuthService, PasswordLinkService, ClubAccessGuard, JwtModule, TypeOrmModule],
 })
 export class AuthModule {}
