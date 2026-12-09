@@ -7,7 +7,7 @@ import { AuthService, badCredentials } from '@/auth/auth.service';
 import { ADMIN_2FA_COOKIE, ADMIN_SESSION_COOKIE } from '@/auth/auth.types';
 import { CurrentUser, Public } from '@/auth/decorators';
 import { AdminArea } from '@/auth/platform-role.guard';
-import { sessionCookieOptions } from '@/auth/session-cookie';
+import { clearSession } from '@/auth/session-cookie';
 import type { User } from '@/users/user.entity';
 import { AdminTwoFactorService, pendingCookie } from './admin-two-factor.service';
 
@@ -102,7 +102,7 @@ export class AdminAuthController {
   @Post('logout')
   @HttpCode(204)
   logout(@Res({ passthrough: true }) res: Response) {
-    res.clearCookie(ADMIN_SESSION_COOKIE, sessionCookieOptions());
+    clearSession(res, ADMIN_SESSION_COOKIE);
     res.clearCookie(ADMIN_2FA_COOKIE, pendingCookie());
   }
 
@@ -112,7 +112,7 @@ export class AdminAuthController {
   @HttpCode(204)
   async revokeAll(@CurrentUser() user: User, @Ip() ip: string, @Res({ passthrough: true }) res: Response) {
     await this.twoFactor.revokeAll(user, ip);
-    res.clearCookie(ADMIN_SESSION_COOKIE, sessionCookieOptions());
+    clearSession(res, ADMIN_SESSION_COOKIE);
   }
 
   @AdminArea()
