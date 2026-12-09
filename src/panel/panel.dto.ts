@@ -23,6 +23,11 @@ export class AgendaQueryDto {
   date!: string;
 }
 
+export class AgendaMonthQueryDto {
+  @Matches(/^\d{4}-(0[1-9]|1[0-2])$/, { message: 'El mes tiene que tener el formato AAAA-MM.' })
+  month!: string;
+}
+
 const tz = /(Z|[+-]\d{2}:\d{2})$/;
 
 /** "Empezó": sin hora = ahora. Con hora, corrige cuándo empezaron ("hace 10 min", "a la hora"). */

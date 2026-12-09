@@ -10,7 +10,7 @@ import { AppModule } from '@/app.module';
 import { AvailabilityService } from '@/availability/availability.service';
 import { localToInstant } from '@/availability/core/local-time';
 import { Booking } from '@/bookings/booking.entity';
-import { PanelBookingsService } from '@/bookings/panel-bookings.service';
+import { PanelAgendaService } from '@/bookings/panel-agenda.service';
 import { Club } from '@/clubs/club.entity';
 import { Court } from '@/courts/court.entity';
 import { PriceRule } from '@/courts/price-rule.entity';
@@ -116,7 +116,7 @@ describe('Turnos fijos, madrugada y agenda (Postgres)', () => {
   });
 
   it('la agenda del martes incluye su madrugada y no mezcla el miércoles', async () => {
-    const { bookings } = await app.get(PanelBookingsService).agenda(club, '2026-12-01');
+    const { bookings } = await app.get(PanelAgendaService).day(club, '2026-12-01');
     await ds.getRepository(Booking).save({
       clubId: club.id,
       courtId: court.id,
@@ -126,7 +126,7 @@ describe('Turnos fijos, madrugada y agenda (Postgres)', () => {
       source: 'manual',
       blockReason: 'Del miércoles',
     });
-    const again = await app.get(PanelBookingsService).agenda(club, '2026-12-01');
+    const again = await app.get(PanelAgendaService).day(club, '2026-12-01');
     expect(again.bookings.length).toBe(bookings.length);
     expect(again.bookings.every((b) => b.startsAt < at('2026-12-02', '01:00'))).toBe(true);
   });

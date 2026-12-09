@@ -9,6 +9,8 @@ import { AvailabilityService } from './availability/availability.service';
 import { BookingLifecycleService } from './bookings/booking-lifecycle.service';
 import { BookingOutcomesService } from './bookings/booking-outcomes.service';
 import { BurstAlertService } from './bookings/burst-alert.service';
+import { PanelAgendaService } from './bookings/panel-agenda.service';
+import { PanelBookingViewsService } from './bookings/panel-booking-views.service';
 import { PanelBookingsService } from './bookings/panel-bookings.service';
 import { PublicBookingsService } from './bookings/public-bookings.service';
 import { ClubsService } from './clubs/clubs.service';
@@ -23,6 +25,7 @@ import { HealthController } from './health.controller';
 import { CourtDeletionService } from './courts/court-deletion.service';
 import { CourtEditorService } from './courts/court-editor.service';
 import { PanelController } from './panel/panel.controller';
+import { PanelAgendaController } from './panel/panel-agenda.controller';
 import { PanelCourtsController } from './panel/panel-courts.controller';
 import { PanelRecurringController } from './panel/panel-recurring.controller';
 import { PanelRecurringRequestsController } from './panel/panel-recurring-requests.controller';
@@ -51,6 +54,7 @@ import { RecurringRequestsService } from './recurring-bookings/recurring-request
     HealthController,
     PublicController,
     PanelController,
+    PanelAgendaController,
     PanelCourtsController,
     PanelRecurringController,
     PanelRecurringRequestsController,
@@ -68,6 +72,8 @@ import { RecurringRequestsService } from './recurring-bookings/recurring-request
     TurnstileService,
     PublicBookingsService,
     PanelBookingsService,
+    PanelAgendaService,
+    PanelBookingViewsService,
     RecurringMaterializerService,
     RecurringBookingsService,
     RecurringEditorService,
