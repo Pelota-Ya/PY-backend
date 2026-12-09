@@ -10,6 +10,7 @@ import { AuthService } from './auth.service';
 import { SESSION_HOURS } from './auth.types';
 import { ClubAccessGuard } from './club-access.guard';
 import { JwtAuthGuard } from './jwt-auth.guard';
+import { PasswordLinkController } from './password-link/password-link.controller';
 import { PasswordLinkService } from './password-link/password-link.service';
 
 @Global()
@@ -20,7 +21,7 @@ import { PasswordLinkService } from './password-link/password-link.service';
       useFactory: () => ({ secret: env().JWT_SECRET, signOptions: { expiresIn: `${SESSION_HOURS}h` } }),
     }),
   ],
-  controllers: [AuthController],
+  controllers: [AuthController, PasswordLinkController],
   providers: [AuthService, PasswordLinkService, ClubAccessGuard, { provide: APP_GUARD, useClass: JwtAuthGuard }],
   exports: [AuthService, PasswordLinkService, ClubAccessGuard, JwtModule, TypeOrmModule],
 })

@@ -10,6 +10,7 @@ import cookieParser from 'cookie-parser';
 import request from 'supertest';
 import { DataSource, In } from 'typeorm';
 import { AppModule } from '@/app.module';
+import { PASSWORD_LINK_SAVES_PER_MINUTE } from '@/auth/password-link/password-link.controller';
 import { PasswordLinkService } from '@/auth/password-link/password-link.service';
 import { isApiError } from '@/common/api-error';
 import { ApiExceptionFilter } from '@/common/api-exception.filter';
@@ -19,7 +20,7 @@ import { User } from '@/users/user.entity';
 
 const mail = (who: string) => `${who}@test-password-link.test`;
 const PASSWORD = 'una-clave-de-prueba';
-const PEOPLE = ['sin-clave', 'con-sesion', 'nuevo'].map(mail);
+const PEOPLE = ['sin-clave', 'con-sesion', 'nuevo', 'por-http'].map(mail);
 const SLUG = 'test-password-link';
 const HOUR = 3_600_000;
 
@@ -158,6 +159,63 @@ describe('Link de contraseña del dueño', () => {
       await ds.getRepository(User).update({ id: owner.id }, { active: false });
       await expectInvalid(links.use(token, 'clave-de-baja'));
       await ds.getRepository(User).update({ id: owner.id }, { active: true });
+    });
+  });
+
+  describe('por HTTP (pantalla del panel)', () => {
+    let owner: User;
+    const url = (token: string) => `/auth/password-link/${token}`;
+    const LINK_INVALID = {
+      statusCode: 410,
+      code: 'LINK_INVALID',
+      message: 'Este link ya no sirve. Pedinos uno nuevo por WhatsApp.',
+    };
+
+    beforeAll(async () => {
+      owner = await ds.getRepository(User).save({ email: mail('por-http'), name: 'Dueño HTTP', passwordHash: null });
+    });
+
+    it('GET muestra a quién es, sin datos de más', async () => {
+      const { token } = await links.create(owner.id);
+      const r = await http().get(url(token));
+      expect(r.status).toBe(200);
+      expect(r.body).toEqual({ name: 'Dueño HTTP', clubName: null });
+    });
+
+    it('una contraseña corta no gasta el link', async () => {
+      const { token } = await links.create(owner.id);
+      const r = await http().post(url(token)).send({ password: 'corta' });
+      expect(r.status).toBe(400);
+      expect((await http().get(url(token))).status).toBe(200);
+    });
+
+    it('POST guarda la contraseña y deja al dueño adentro del panel; el link no sirve más', async () => {
+      const { token } = await links.create(owner.id);
+      const r = await http().post(url(token)).send({ password: 'clave-por-http' });
+      expect(r.status).toBe(200);
+      expect(r.body).toMatchObject({ id: owner.id, email: mail('por-http') });
+      const cookie = (r.headers['set-cookie'] as unknown as string[]).find((c) => c.startsWith('py_session='));
+      expect(cookie).toBeDefined();
+      expect((await http().get('/auth/me').set('Cookie', cookie!.split(';')[0])).status).toBe(200);
+
+      const again = await http().post(url(token)).send({ password: 'clave-por-http-2' });
+      expect(again.status).toBe(410);
+      expect(again.body).toEqual(LINK_INVALID);
+      expect(again.headers['set-cookie']).toBeUndefined();
+    });
+
+    it('un link inventado da 410, no 404 ni 500', async () => {
+      const r = await http().get(url('no-es-un-link'));
+      expect(r.body).toEqual(LINK_INVALID);
+    });
+
+    it('tiene límite de intentos', async () => {
+      const post = () =>
+        http()
+          .post(url('x'.repeat(43)))
+          .send({ password: 'clave-cualquiera' });
+      for (let i = 0; i < PASSWORD_LINK_SAVES_PER_MINUTE; i++) await post();
+      expect((await post()).status).toBe(429);
     });
   });
 });

@@ -42,6 +42,10 @@ Lo mantiene la skill `/contrato-api`. Los tipos de `pelota-ya-frontend/lib/types
 | POST | `/auth/login` | `{ email, password }` → setea la cookie y responde `Me`. Límite: 5 por minuto. Error `BAD_CREDENTIALS` con mensaje genérico. |
 | POST | `/auth/logout` | 204, borra la cookie. |
 | GET | `/auth/me` | `Me = { id, name, email, clubs[{ id, name, slug, role: 'owner'\|'staff' }] }` |
+| GET | `/auth/password-link/:token` | Público. Pantalla del link para elegir la contraseña → `{ name, clubName: string \| null }`. No gasta el link (las vistas previas de WhatsApp lo abren). Límite: 30 por minuto. Error `LINK_INVALID` (410) si venció (72 h), ya se usó, lo anuló uno nuevo o no existe; nunca dice cuál. |
+| POST | `/auth/password-link/:token` | Público. `{ password }` (8 a 200 caracteres) → guarda la contraseña, gasta el link, **cierra todas las sesiones abiertas** del usuario, setea la cookie del panel y responde `Me`. Límite: 10 por minuto. Errores: `LINK_INVALID` (410); validación (400) sin gastar el link. |
+
+Un usuario puede no tener contraseña (dueño dado de alta sin ella): `/auth/login` lo rechaza con `BAD_CREDENTIALS` hasta que use el link. Las sesiones del panel llevan la versión de sesión del usuario: si cambia (contraseña nueva por el link), las sesiones abiertas antes responden 401.
 
 ## Panel (`/clubs/:clubId/**`)
 

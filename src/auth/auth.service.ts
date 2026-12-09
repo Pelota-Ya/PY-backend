@@ -40,8 +40,13 @@ export class AuthService {
   async login(email: string, password: string): Promise<{ token: string; user: User }> {
     const user = await this.verifyCredentials(email, password);
     if (!user) throw badCredentials();
+    return { token: await this.sessionToken(user), user };
+  }
+
+  /** Sesión del panel. Lleva la versión de sesión: al subirla, esta sesión deja de valer. */
+  sessionToken(user: User): Promise<string> {
     const payload: SessionPayload = { sub: user.id, sv: user.sessionVersion };
-    return { token: await this.jwt.signAsync(payload), user };
+    return this.jwt.signAsync(payload);
   }
 
   async me(user: User) {
