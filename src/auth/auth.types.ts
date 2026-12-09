@@ -19,7 +19,7 @@ export interface SessionPayload {
   sub: string;
   /** Solo en sesiones del admin. */
   aud?: string;
-  /** Versión de sesión (solo admin): "Cerrar todas las sesiones" la sube y las viejas dejan de valer. */
+  /** Versión de sesión (panel y admin): cambiar la contraseña o "Cerrar todas las sesiones" la sube y las viejas dejan de valer. */
   sv?: number;
 }
 

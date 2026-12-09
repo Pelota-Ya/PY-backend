@@ -153,14 +153,12 @@ describe('Admin: clubes', () => {
       expect(day.body.courts[0].slots.length).toBeGreaterThan(0);
     });
 
-    it('un link repetido, un horario que se pisa o un dueño sin contraseña avisan qué corregir', async () => {
+    it('un link repetido, un horario que se pisa o una contraseña corta del dueño avisan qué corregir', async () => {
       const post = (path: string, body: object) => http().post(path).set('Cookie', cookies.boss).send(fresh(body));
       expect((await post('/admin/clubs', club)).body.code).toBe('SLUG_TAKEN');
       const second = { ...club, slug: SLUGS[1] };
-      expect(
-        (await post('/admin/clubs', { ...second, owner: { name: 'Otro', email: 'nuevo@test-admin-clubs.test' } })).body
-          .code,
-      ).toBe('OWNER_PASSWORD');
+      const shortPassword = { name: 'Otro', email: 'nuevo@test-admin-clubs.test', password: 'corta' };
+      expect((await post('/admin/clubs', { ...second, owner: shortPassword })).body.code).toBe('OWNER_PASSWORD');
       expect((await post('/admin/clubs', { ...second, slug: 'privacidad' })).status).toBe(400);
       const overlap = {
         ...court,

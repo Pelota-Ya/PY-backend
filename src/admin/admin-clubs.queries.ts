@@ -21,6 +21,10 @@ const SUMMARY = `
     b.last7 AS "bookingsLast7d", b.prev7 AS "bookingsPrev7d", b.web30, b.all30,
     coalesce(round(100.0 * b.web30 / nullif(b.all30, 0)), 0)::int AS "onlineShare30d",
     m.last AS "lastPanelActivityAt",
+    EXISTS (
+      SELECT 1 FROM club_members cm JOIN users u ON u.id = cm.user_id
+      WHERE cm.club_id = c.id AND cm.role = 'owner' AND u.password_hash IS NULL
+    ) AS "ownerWithoutPassword",
     (c.lifecycle IN ('pilot','active') AND (now() AT TIME ZONE c.timezone)::date - (coalesce(m.last, c.created_at) AT TIME ZONE c.timezone)::date >= 7) AS "atRisk"
   FROM clubs c
   CROSS JOIN LATERAL (
@@ -86,6 +90,7 @@ export class AdminClubsQueries {
         .find({ where: { clubId: id }, relations: { priceRules: true }, order: { sortOrder: 'ASC', name: 'ASC' } }),
     ]);
     const owners = members.filter((m) => m.role === 'owner');
+    const withoutPassword = await this.usersWithoutPassword(owners.map((m) => m.userId));
     const active = courts.filter((c) => c.active);
     return {
       ...toSummary(row),
@@ -94,7 +99,13 @@ export class AdminClubsQueries {
       timezone: club.timezone,
       cancellationHours: club.cancellationHours,
       notes: club.notes,
-      owners: owners.map(({ user: u }) => ({ id: u.id, name: u.name, email: u.email, phone: u.phone })),
+      owners: owners.map(({ user: u }) => ({
+        id: u.id,
+        name: u.name,
+        email: u.email,
+        phone: u.phone,
+        hasPassword: !withoutPassword.has(u.id),
+      })),
       courts: courts.map((c) => ({
         id: c.id,
         name: c.name,
@@ -107,6 +118,11 @@ export class AdminClubsQueries {
       onboarding: [
         { key: 'club_data', label: 'Datos del club', done: true },
         { key: 'owner_user', label: 'Usuario del dueño', done: owners.length > 0 },
+        {
+          key: 'owner_password',
+          label: 'El dueño eligió su contraseña',
+          done: owners.length > 0 && withoutPassword.size === 0,
+        },
         {
           key: 'courts',
           label: 'Canchas, horarios y precios',
@@ -165,5 +181,15 @@ export class AdminClubsQueries {
         checkedAt,
       },
     ];
+  }
+
+  /** La contraseña nunca sale de la base: solo si existe. */
+  private async usersWithoutPassword(ids: string[]): Promise<Set<string>> {
+    if (!ids.length) return new Set();
+    const rows = await this.ds.query<{ id: string }[]>(
+      `SELECT id FROM users WHERE id = ANY($1) AND password_hash IS NULL`,
+      [ids],
+    );
+    return new Set(rows.map((r) => r.id));
   }
 }

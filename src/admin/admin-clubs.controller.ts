@@ -3,7 +3,15 @@ import { CurrentUser } from '@/auth/decorators';
 import { AdminArea, PlatformRoles } from '@/auth/platform-role.guard';
 import { CreateCourtDto } from '@/courts/court.dto';
 import type { User } from '@/users/user.entity';
-import { ClubListDto, CreateClubDto, LifecycleDto, OwnerDto, UpdateClubDto, UpdateCourtDto } from './admin-clubs.dto';
+import {
+  ClubListDto,
+  CreateClubDto,
+  LifecycleDto,
+  OwnerDto,
+  PasswordLinkDto,
+  UpdateClubDto,
+  UpdateCourtDto,
+} from './admin-clubs.dto';
 import { AdminClubsQueries } from './admin-clubs.queries';
 import { AdminClubsService } from './admin-clubs.service';
 
@@ -76,6 +84,19 @@ export class AdminClubsController {
   ) {
     await this.clubs.addOwner(id, dto, { userId: user.id, ip });
     return this.queries.detail(id);
+  }
+
+  /** Todo el equipo: ventas lo usa en el alta y soporte cuando el dueño se olvida la contraseña. */
+  @PlatformRoles('superadmin', 'support', 'sales')
+  @Post('clubs/:id/owners/:userId/password-link')
+  passwordLink(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('userId', ParseUUIDPipe) userId: string,
+    @Body() dto: PasswordLinkDto,
+    @CurrentUser() user: User,
+    @Ip() ip: string,
+  ) {
+    return this.clubs.createPasswordLink(id, userId, dto.reason, { userId: user.id, ip });
   }
 
   @PlatformRoles('superadmin')
