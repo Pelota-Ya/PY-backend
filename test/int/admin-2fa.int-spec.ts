@@ -105,6 +105,15 @@ describe('Admin: 2FA', () => {
     expect(ok.body.backupCodes[0]).toMatch(/^[a-z2-9]{4}-[a-z2-9]{4}$/);
     const session = cookieOf(ok, 'cy_admin_session');
     expect((await http().get('/admin/auth/me').set('Cookie', session)).body.email).toBe(mail('ana'));
+    // El middleware del admin mira un aviso sin token: el token no sale del host de la API.
+    expect(cookieOf(ok, 'cy_admin')).toBe('cy_admin=1');
+    expect((await http().get('/admin/auth/me').set('Cookie', 'cy_admin=1')).status).toBe(401);
+    // Salir borra el token y el aviso.
+    const out = await http().post('/admin/auth/logout').set('Cookie', session);
+    const cleared = ((out.headers['set-cookie'] as unknown as string[]) ?? []).filter((c) =>
+      c.includes('Expires=Thu, 01 Jan 1970'),
+    );
+    expect(cleared.map((c) => c.split('=')[0]).sort()).toEqual(['cy_admin', 'cy_admin_2fa', 'cy_admin_session']);
     // Ya configurada: no se puede volver a pedir el QR.
     const again = await http()
       .post('/admin/auth/2fa/setup')

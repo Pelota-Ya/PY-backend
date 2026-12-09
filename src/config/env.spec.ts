@@ -32,6 +32,7 @@ describe('parseEnv: reglas de producción de Turnstile', () => {
         NODE_ENV: 'production',
         TURNSTILE_SECRET_KEY: TEST_KEY,
         TURNSTILE_ALLOWED_HOSTNAMES: 'canchaya.com.ar',
+        COOKIE_DOMAIN: '.canchaya.com.ar',
       }),
     ).toThrow(/TURNSTILE_SECRET_KEY/);
   });
@@ -48,7 +49,33 @@ describe('parseEnv: reglas de producción de Turnstile', () => {
       NODE_ENV: 'production',
       TURNSTILE_SECRET_KEY: '0x-real-secret',
       TURNSTILE_ALLOWED_HOSTNAMES: 'CanchaYa.com.ar, www.canchaya.com.ar',
+      COOKIE_DOMAIN: '.canchaya.com.ar',
     });
     expect(e.TURNSTILE_ALLOWED_HOSTNAMES).toEqual(['canchaya.com.ar', 'www.canchaya.com.ar']);
+  });
+});
+
+describe('parseEnv: COOKIE_DOMAIN', () => {
+  const prod = {
+    ...base,
+    NODE_ENV: 'production',
+    TURNSTILE_SECRET_KEY: '0x-real-secret',
+    TURNSTILE_ALLOWED_HOSTNAMES: 'canchaya.com.ar',
+  };
+
+  it('en local es opcional', () => {
+    expect(parseEnv({ ...base, TURNSTILE_SECRET_KEY: TEST_KEY }).COOKIE_DOMAIN).toBeUndefined();
+  });
+
+  it('en producción es obligatorio (sin él, el panel no ve la sesión)', () => {
+    expect(() => parseEnv(prod)).toThrow(/COOKIE_DOMAIN/);
+  });
+
+  it('rechaza algo que no es un dominio', () => {
+    expect(() => parseEnv({ ...prod, COOKIE_DOMAIN: 'https://canchaya.com.ar' })).toThrow(/COOKIE_DOMAIN/);
+  });
+
+  it('acepta el dominio con punto adelante', () => {
+    expect(parseEnv({ ...prod, COOKIE_DOMAIN: '.canchaya.com.ar' }).COOKIE_DOMAIN).toBe('.canchaya.com.ar');
   });
 });
