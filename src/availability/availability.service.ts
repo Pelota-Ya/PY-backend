@@ -20,6 +20,16 @@ export interface CourtDay {
   slots: Slot[];
 }
 
+export interface SlotOptions {
+  sport?: string;
+  now?: Date;
+  /** El panel ve todos los horarios, aunque falte menos que la anticipación mínima de la web. */
+  ignoreLead?: boolean;
+}
+
+/** Tope de días por pedido: el más largo es el mes de la agenda. */
+export const MAX_RANGE_DAYS = 31;
+
 const badDate = () => new ApiError(HttpStatus.BAD_REQUEST, 'BAD_DATE', 'La fecha no es válida.');
 
 /**
@@ -73,25 +83,36 @@ export class AvailabilityService {
   }
 
   /** Jornada: horarios de las franjas que abren `date`, por cancha. */
-  async day(
+  async day(club: Club, date: string, opts: SlotOptions = {}): Promise<CourtDay[]> {
+    const [only] = await this.range(club, date, 1, opts);
+    return only.courts;
+  }
+
+  /**
+   * Jornadas de `days` días seguidos desde `from` (semana y mes de la agenda). Lee las canchas y las reservas una sola
+   * vez para toda la ventana: cada día da lo mismo que `day()`.
+   */
+  async range(
     club: Club,
-    date: string,
-    opts: { sport?: string; now?: Date; ignoreLead?: boolean } = {},
-  ): Promise<CourtDay[]> {
-    if (!isValidLocalDate(date)) throw badDate();
+    from: string,
+    days: number,
+    opts: SlotOptions = {},
+  ): Promise<{ date: string; courts: CourtDay[] }[]> {
+    if (!isValidLocalDate(from)) throw badDate();
+    if (!Number.isInteger(days) || days < 1 || days > MAX_RANGE_DAYS) {
+      throw new ApiError(HttpStatus.BAD_REQUEST, 'BAD_RANGE', `Se pueden pedir de 1 a ${MAX_RANGE_DAYS} días.`);
+    }
+    const dates = Array.from({ length: days }, (_, i) => addLocalDays(from, i));
     const courts = await this.loadCourts(club, opts.sport);
-    return this.slotsFor(club, courts, date, opts.now ?? new Date(), opts.ignoreLead);
+    const byDate = await this.slotsFor(club, courts, dates, opts.now ?? new Date(), opts.ignoreLead);
+    return dates.map((date, i) => ({ date, courts: byDate[i] }));
   }
 
   /** Día calendario: turnos que empiezan en `date` (incluye la madrugada de la franja del día anterior). */
   async calendarDay(club: Club, date: string, opts: { sport?: string; now?: Date } = {}): Promise<CourtDay[]> {
     if (!isValidLocalDate(date)) throw badDate();
-    const now = opts.now ?? new Date();
     const courts = await this.loadCourts(club, opts.sport);
-    const [prev, own] = await Promise.all([
-      this.slotsFor(club, courts, addLocalDays(date, -1), now),
-      this.slotsFor(club, courts, date, now),
-    ]);
+    const [prev, own] = await this.slotsFor(club, courts, [addLocalDays(date, -1), date], opts.now ?? new Date());
     return own.map(({ court, slots }, i) => ({
       court,
       slots: [...prev[i].slots, ...slots]
@@ -100,16 +121,20 @@ export class AvailabilityService {
     }));
   }
 
+  /**
+   * Slots de cada jornada de `dates` (días seguidos, en orden), por cancha. Una jornada puede seguir hasta el día
+   * siguiente (franjas que cruzan la medianoche), por eso la ventana de reservas llega dos días después del último.
+   */
   private async slotsFor(
     club: Club,
     courts: Court[],
-    date: string,
+    dates: string[],
     now: Date,
     ignoreLead = false,
-  ): Promise<CourtDay[]> {
-    if (courts.length === 0) return [];
-    const from = localToInstant(date, 0, club.timezone);
-    const to = localToInstant(date, 2 * 1440, club.timezone);
+  ): Promise<CourtDay[][]> {
+    if (courts.length === 0) return dates.map(() => []);
+    const from = localToInstant(dates[0], 0, club.timezone);
+    const to = localToInstant(dates[dates.length - 1], 2 * 1440, club.timezone);
     const busy = await this.bookings.find({
       where: {
         courtId: In(courts.map((c) => c.id)),
@@ -119,18 +144,20 @@ export class AvailabilityService {
       },
       select: { id: true, courtId: true, startsAt: true, endsAt: true },
     });
-    return courts.map((court) => ({
-      court,
-      slots: buildSlots({
-        rules: court.priceRules,
-        date,
-        timezone: club.timezone,
-        slotMinutes: court.slotMinutes,
-        busy: busy.filter((b) => b.courtId === court.id),
-        now,
-        minLeadMinutes: ignoreLead ? -1e9 : club.minLeadMinutes,
-      }),
-    }));
+    return dates.map((date) =>
+      courts.map((court) => ({
+        court,
+        slots: buildSlots({
+          rules: court.priceRules,
+          date,
+          timezone: club.timezone,
+          slotMinutes: court.slotMinutes,
+          busy: busy.filter((b) => b.courtId === court.id),
+          now,
+          minLeadMinutes: ignoreLead ? -1e9 : club.minLeadMinutes,
+        }),
+      })),
+    );
   }
 
   /** Slot ofrecido que empieza exactamente en `startsAt` (busca en la jornada del día y del anterior). */
