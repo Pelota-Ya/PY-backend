@@ -1,6 +1,6 @@
 ---
 name: disponibilidad
-description: Implementa o modifica el cálculo de horarios disponibles (slots), precios por franja y creación de reservas sin solapamiento en cancha-ya-api. Usar al tocar availability/, bookings/, price-rules/ o recurring-bookings/, o ante bugs de "aparece un horario que no va", "se pisaron dos turnos" o "el precio está mal".
+description: Implementa o modifica el cálculo de horarios disponibles (slots), precios por franja y creación de reservas sin solapamiento en pelota-ya-api. Usar al tocar availability/, bookings/, price-rules/ o recurring-bookings/, o ante bugs de "aparece un horario que no va", "se pisaron dos turnos" o "el precio está mal".
 ---
 
 # Disponibilidad y reservas

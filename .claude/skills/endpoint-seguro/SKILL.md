@@ -1,6 +1,6 @@
 ---
 name: endpoint-seguro
-description: Checklist y patrones para que cada endpoint de cancha-ya-api tenga la auth, el aislamiento entre clubes, la validación y el rate limiting correctos. Usar al crear o modificar cualquier controller, guard, decorator de auth, ruta pública o configuración de main.ts.
+description: Checklist y patrones para que cada endpoint de pelota-ya-api tenga la auth, el aislamiento entre clubes, la validación y el rate limiting correctos. Usar al crear o modificar cualquier controller, guard, decorator de auth, ruta pública o configuración de main.ts.
 ---
 
 # Endpoint seguro

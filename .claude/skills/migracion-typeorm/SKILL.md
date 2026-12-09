@@ -1,6 +1,6 @@
 ---
 name: migracion-typeorm
-description: Crea, revisa y corre migraciones TypeORM/Postgres en cancha-ya-api de forma segura (reversibles, sin pérdida de datos, con constraints como la anti-solapamiento de reservas). Usar al cambiar cualquier entity, agregar índices/constraints, o cuando una migración falla.
+description: Crea, revisa y corre migraciones TypeORM/Postgres en pelota-ya-api de forma segura (reversibles, sin pérdida de datos, con constraints como la anti-solapamiento de reservas). Usar al cambiar cualquier entity, agregar índices/constraints, o cuando una migración falla.
 argument-hint: [cambio de esquema]
 ---
 

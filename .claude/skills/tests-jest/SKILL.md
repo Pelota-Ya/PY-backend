@@ -1,6 +1,6 @@
 ---
 name: tests-jest
-description: Escribe tests Jest para cancha-ya-api con enfoque TDD (rojo → verde → refactor) — unitarios de lógica pura, de services con repos mockeados y de integración contra Postgres real. Usar al implementar lógica de negocio, al arreglar un bug, o cuando el usuario pide tests o cobertura.
+description: Escribe tests Jest para pelota-ya-api con enfoque TDD (rojo → verde → refactor) — unitarios de lógica pura, de services con repos mockeados y de integración contra Postgres real. Usar al implementar lógica de negocio, al arreglar un bug, o cuando el usuario pide tests o cobertura.
 argument-hint: [módulo o comportamiento]
 ---
 

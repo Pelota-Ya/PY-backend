@@ -49,10 +49,10 @@ describe('TurnstileService', () => {
   });
 
   it('con dominios configurados: rechaza un captcha resuelto en otro sitio', async () => {
-    mockEnv.TURNSTILE_ALLOWED_HOSTNAMES = ['canchaya.com.ar'];
+    mockEnv.TURNSTILE_ALLOWED_HOSTNAMES = ['pelotaya.com.ar'];
     fetchMock.mockImplementation(() => reply(200, { success: true, hostname: 'otro-sitio.com' }));
     await expect(service.verify('tok')).rejects.toMatchObject({ response: { code: 'CAPTCHA_FAILED' } });
-    fetchMock.mockImplementation(() => reply(200, { success: true, hostname: 'canchaya.com.ar' }));
+    fetchMock.mockImplementation(() => reply(200, { success: true, hostname: 'pelotaya.com.ar' }));
     await expect(service.verify('tok')).resolves.toBeUndefined();
     mockEnv.TURNSTILE_ALLOWED_HOSTNAMES = [];
   });

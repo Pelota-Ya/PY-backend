@@ -35,7 +35,7 @@ export const appCode = (secret: string, step = stepAt(new Date())) => codeAt(bas
 export async function adminLogin(http: () => request.Agent, email: string, password: string) {
   const login = await http().post('/admin/auth/login').send({ email, password });
   if (login.status !== 200) return { status: login.status, cookie: '', secret: '', step: 0, backupCodes: [] };
-  const pending = cookieOf(login, 'cy_admin_2fa');
+  const pending = cookieOf(login, 'py_admin_2fa');
   if (login.body.next !== 'setup') throw new Error('adminLogin: el usuario ya tenía 2FA; usá un usuario nuevo');
   const setup = await http().post('/admin/auth/2fa/setup').set('Cookie', pending);
   const secret = setup.body.secret as string;
@@ -46,7 +46,7 @@ export async function adminLogin(http: () => request.Agent, email: string, passw
     .send({ code: appCode(secret, step) });
   return {
     status: done.status,
-    cookie: cookieOf(done, 'cy_admin_session'),
+    cookie: cookieOf(done, 'py_admin_session'),
     secret,
     step,
     backupCodes: done.body.backupCodes as string[],

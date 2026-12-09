@@ -3,7 +3,7 @@ import { BaseEntity } from '@/common/base.entity';
 
 export type PlatformRole = 'superadmin' | 'support' | 'sales';
 
-/** Encargados y dueños de clubes, y el equipo de Cancha Ya (platformRole). Los jugadores NO tienen cuenta. */
+/** Encargados y dueños de clubes, y el equipo de Pelota Ya (platformRole). Los jugadores NO tienen cuenta. */
 @Entity('users')
 export class User extends BaseEntity {
   @Column({ unique: true })
@@ -19,7 +19,7 @@ export class User extends BaseEntity {
   @Column({ select: false })
   passwordHash!: string;
 
-  /** Solo para el equipo de Cancha Ya (cancha-ya-admin). null = usuario de club. */
+  /** Solo para el equipo de Pelota Ya (pelota-ya-admin). null = usuario de club. */
   @Column({ type: 'varchar', nullable: true })
   platformRole!: PlatformRole | null;
 

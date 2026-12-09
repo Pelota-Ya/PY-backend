@@ -35,5 +35,5 @@ export class PlatformRoleGuard implements CanActivate {
   }
 }
 
-/** Ruta del backoffice del equipo: usa la sesión del admin (cy_admin_session), nunca la del panel de un club. */
+/** Ruta del backoffice del equipo: usa la sesión del admin (py_admin_session), nunca la del panel de un club. */
 export const AdminArea = () => applyDecorators(SetMetadata(IS_ADMIN_AREA, true), UseGuards(PlatformRoleGuard));

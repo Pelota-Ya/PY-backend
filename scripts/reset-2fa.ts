@@ -20,7 +20,7 @@ async function main() {
       .createQueryBuilder('u')
       .where('lower(u.email) = lower(:email) AND u.platform_role IS NOT NULL', { email })
       .getOne();
-    if (!user) throw new Error(`${email} no es del equipo de Cancha Ya.`);
+    if (!user) throw new Error(`${email} no es del equipo de Pelota Ya.`);
     await em.update(
       User,
       { id: user.id },

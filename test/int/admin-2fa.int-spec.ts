@@ -31,7 +31,7 @@ describe('Admin: 2FA', () => {
     http()
       .post('/admin/auth/login')
       .send({ email: mail(who), password: PASSWORD });
-  const pendingOf = async (who: string) => cookieOf(await password(who), 'cy_admin_2fa');
+  const pendingOf = async (who: string) => cookieOf(await password(who), 'py_admin_2fa');
   const clean = async () => {
     const users = await ds.getRepository(User).findBy({ email: In(PEOPLE) });
     if (users.length) await ds.getRepository(AdminAudit).delete({ actorUserId: In(users.map((u) => u.id)) });
@@ -68,12 +68,12 @@ describe('Admin: 2FA', () => {
     const r = await password('ana');
     expect(r.status).toBe(200);
     expect(r.body).toEqual({ next: 'setup' });
-    expect(cookieOf(r, 'cy_admin_session')).toBe('');
-    const pending = cookieOf(r, 'cy_admin_2fa');
+    expect(cookieOf(r, 'py_admin_session')).toBe('');
+    const pending = cookieOf(r, 'py_admin_2fa');
     expect(pending).not.toBe('');
     // Ni con su nombre ni disfrazado de sesión.
     expect((await http().get('/admin/clubs').set('Cookie', pending)).status).toBe(401);
-    const disguised = pending.replace('cy_admin_2fa=', 'cy_admin_session=');
+    const disguised = pending.replace('py_admin_2fa=', 'py_admin_session=');
     expect((await http().get('/admin/auth/me').set('Cookie', disguised)).status).toBe(401);
   });
 
@@ -81,7 +81,7 @@ describe('Admin: 2FA', () => {
     const pending = await pendingOf('ana');
     const setup = await http().post('/admin/auth/2fa/setup').set('Cookie', pending);
     expect(setup.status).toBe(200);
-    expect(setup.body.otpauthUrl).toContain('otpauth://totp/Cancha%20Ya%20Admin%3Aana%40test-admin-2fa.test');
+    expect(setup.body.otpauthUrl).toContain('otpauth://totp/Pelota%20Ya%20Admin%3Aana%40test-admin-2fa.test');
     expect(setup.body.qrSvg).toMatch(/^<svg/);
     // El secreto se guarda cifrado, no en base32.
     const stored = await ds
@@ -103,17 +103,17 @@ describe('Admin: 2FA', () => {
     expect(ok.status).toBe(200);
     expect(ok.body.backupCodes).toHaveLength(10);
     expect(ok.body.backupCodes[0]).toMatch(/^[a-z2-9]{4}-[a-z2-9]{4}$/);
-    const session = cookieOf(ok, 'cy_admin_session');
+    const session = cookieOf(ok, 'py_admin_session');
     expect((await http().get('/admin/auth/me').set('Cookie', session)).body.email).toBe(mail('ana'));
     // El middleware del admin mira un aviso sin token: el token no sale del host de la API.
-    expect(cookieOf(ok, 'cy_admin')).toBe('cy_admin=1');
-    expect((await http().get('/admin/auth/me').set('Cookie', 'cy_admin=1')).status).toBe(401);
+    expect(cookieOf(ok, 'py_admin')).toBe('py_admin=1');
+    expect((await http().get('/admin/auth/me').set('Cookie', 'py_admin=1')).status).toBe(401);
     // Salir borra el token y el aviso.
     const out = await http().post('/admin/auth/logout').set('Cookie', session);
     const cleared = ((out.headers['set-cookie'] as unknown as string[]) ?? []).filter((c) =>
       c.includes('Expires=Thu, 01 Jan 1970'),
     );
-    expect(cleared.map((c) => c.split('=')[0]).sort()).toEqual(['cy_admin', 'cy_admin_2fa', 'cy_admin_session']);
+    expect(cleared.map((c) => c.split('=')[0]).sort()).toEqual(['py_admin', 'py_admin_2fa', 'py_admin_session']);
     // Ya configurada: no se puede volver a pedir el QR.
     const again = await http()
       .post('/admin/auth/2fa/setup')
@@ -125,7 +125,7 @@ describe('Admin: 2FA', () => {
     const { secret, step } = await adminLogin(http, mail('beto'), PASSWORD);
     const r = await password('beto');
     expect(r.body).toEqual({ next: 'totp' });
-    const pending = cookieOf(r, 'cy_admin_2fa');
+    const pending = cookieOf(r, 'py_admin_2fa');
     // El código de ahora ya lo usó al configurar: se acepta el siguiente (reloj adelantado), no el mismo.
     const reused = await http()
       .post('/admin/auth/2fa/verify')
@@ -137,7 +137,7 @@ describe('Admin: 2FA', () => {
       .set('Cookie', pending)
       .send({ code: appCode(secret, step + 1) });
     expect(next.status).toBe(200);
-    expect(cookieOf(next, 'cy_admin_session')).not.toBe('');
+    expect(cookieOf(next, 'py_admin_session')).not.toBe('');
     const twice = await http()
       .post('/admin/auth/2fa/verify')
       .set('Cookie', pending)
@@ -219,7 +219,7 @@ describe('Admin: 2FA', () => {
       .post('/admin/auth/2fa/verify')
       .set('Cookie', await pendingOf('ana'))
       .send({ code: first.backupCodes[0] });
-    const other = cookieOf(second, 'cy_admin_session');
+    const other = cookieOf(second, 'py_admin_session');
     for (const c of [first.cookie, other])
       expect((await http().get('/admin/auth/me').set('Cookie', c)).status).toBe(200);
     expect((await http().post('/admin/auth/sessions/revoke').set('Cookie', first.cookie)).status).toBe(204);

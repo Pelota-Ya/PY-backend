@@ -1,6 +1,6 @@
-# Contrato de la API — cancha-ya-api
+# Contrato de la API — pelota-ya-api
 
-Lo mantiene la skill `/contrato-api`. Los tipos de `cancha-ya-frontend/lib/types` y `cancha-ya-dashboard/lib/types` son espejo de este archivo.
+Lo mantiene la skill `/contrato-api`. Los tipos de `pelota-ya-frontend/lib/types` y `pelota-ya-dashboard/lib/types` son espejo de este archivo.
 
 **Convenciones**
 - Base local: `http://localhost:3001`.
@@ -8,7 +8,7 @@ Lo mantiene la skill `/contrato-api`. Los tipos de `cancha-ya-frontend/lib/types
 - Fechas de calendario: `YYYY-MM-DD` en hora del club.
 - Dinero: pesos enteros, sin centavos.
 - Errores: `{ statusCode, code, message, details? }`. `message` está en español para mostrar; `code` es estable para lógica; `details` (solo en algunos errores) trae datos para resolverlo.
-- Sesión del panel: cookie `cy_session` (httpOnly, 12 h). El cliente usa `credentials: 'include'`.
+- Sesión del panel: cookie `py_session` (httpOnly, 12 h). El cliente usa `credentials: 'include'`.
 - CSRF: todo POST/PATCH/DELETE que venga de un navegador tiene que traer un `Origin` incluido en `CORS_ORIGINS`. Si no, la API responde 403 `BAD_ORIGIN`.
 - **Día calendario y jornada.** En las rutas públicas un turno pertenece al día en que **empieza**: un 00:30 del sábado aparece el sábado. En la agenda del panel el día es la **jornada**: el viernes incluye la madrugada de la franja nocturna del viernes.
 
@@ -96,7 +96,7 @@ Para todas estas rutas el usuario tiene que ser miembro del club. Si no lo es, l
 
 ## Admin (`/admin/**`, backoffice del equipo)
 
-Cookie propia `cy_admin_session` (httpOnly, 8 h). La sesión del panel no sirve acá, ni al revés. **Login en dos pasos con 2FA obligatorio (TOTP):** la contraseña da un pase de 5 min (cookie `cy_admin_2fa`, solo para `/admin/auth`) que no abre ninguna ruta; la sesión se da recién con el código de la app. La sesión lleva una versión: "Cerrar todas las sesiones" la invalida en todos los dispositivos. Leen todos los roles del equipo; **escribe solo `superadmin`** (403 `FORBIDDEN`). Toda escritura devuelve la ficha del club actualizada y queda en `admin_audit_log`.
+Cookie propia `py_admin_session` (httpOnly, 8 h). La sesión del panel no sirve acá, ni al revés. **Login en dos pasos con 2FA obligatorio (TOTP):** la contraseña da un pase de 5 min (cookie `py_admin_2fa`, solo para `/admin/auth`) que no abre ninguna ruta; la sesión se da recién con el código de la app. La sesión lleva una versión: "Cerrar todas las sesiones" la invalida en todos los dispositivos. Leen todos los roles del equipo; **escribe solo `superadmin`** (403 `FORBIDDEN`). Toda escritura devuelve la ficha del club actualizada y queda en `admin_audit_log`.
 
 | Método | Ruta | Notas |
 |---|---|---|
@@ -129,7 +129,7 @@ Errores del segundo paso: 401 `BAD_CODE` (código mal o ya usado: cada código d
 - Verificar el teléfono (OTP o WhatsApp).
 - CSP completa en los clientes.
 - No loguear `/public/bookings/*` cuando se agregue el logging de requests.
-- **Deploy:** la API tiene que quedar en el mismo dominio que el dashboard (`api.canchaya.com.ar`, no `*.up.railway.app`), y hay que configurar `TRUST_PROXY_HOPS` según el hosting.
+- **Deploy:** la API tiene que quedar en el mismo dominio que el dashboard (`api.pelotaya.com.ar`, no `*.up.railway.app`), y hay que configurar `TRUST_PROXY_HOPS` según el hosting.
 
 **Producto:**
 

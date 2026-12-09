@@ -1,5 +1,5 @@
 /**
- * Crea un usuario del equipo para cancha-ya-admin, o cambia el rol de uno que ya es del equipo.
+ * Crea un usuario del equipo para pelota-ya-admin, o cambia el rol de uno que ya es del equipo.
  * Si el email es de un usuario de club, se le pone una contraseña nueva: la anterior pudo haberla visto otro.
  * Uso: npm run admin:create -- tu@email.com "Tu nombre" [superadmin|support|sales]
  * La contraseña se escribe en la terminal: no queda en el historial ni en ningún archivo.

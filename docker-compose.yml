@@ -1,15 +1,15 @@
 services:
   postgres:
     image: postgres:16-alpine
-    container_name: cancha-ya-api-postgres
+    container_name: pelota-ya-api-postgres
     restart: unless-stopped
     ports:
       - '5434:5432' # 5434 para no chocar con Juanita Deco (5432)
     environment:
-      POSTGRES_USER: canchaya
-      POSTGRES_PASSWORD: canchaya_local
-      POSTGRES_DB: canchaya
+      POSTGRES_USER: pelotaya
+      POSTGRES_PASSWORD: pelotaya_local
+      POSTGRES_DB: pelotaya
     volumes:
-      - cancha-ya-api-pg:/var/lib/postgresql/data
+      - pelota-ya-api-pg:/var/lib/postgresql/data
 volumes:
-  cancha-ya-api-pg:
+  pelota-ya-api-pg:
