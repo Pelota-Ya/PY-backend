@@ -18,7 +18,9 @@ async function bootstrap() {
   app.use(helmet());
   app.use(originCheck(config.CORS_ORIGINS));
   app.use(cookieParser());
-  app.enableCors({ origin: config.CORS_ORIGINS, credentials: true });
+  // maxAge: el navegador guarda 2 h el permiso del preflight (Chrome topea en 2 h). Sin esto lo repite en casi cada
+  // POST/PATCH/DELETE: un viaje más (~0,5 s con 4G malo) antes de guardar un turno.
+  app.enableCors({ origin: config.CORS_ORIGINS, credentials: true, maxAge: 7200 });
   // Validación estricta: nunca relajar whitelist / forbidNonWhitelisted (lección de Juanita Deco).
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
   app.useGlobalFilters(new ApiExceptionFilter());
