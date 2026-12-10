@@ -30,6 +30,7 @@ import { PanelCourtsController } from './panel/panel-courts.controller';
 import { PanelRecurringController } from './panel/panel-recurring.controller';
 import { PanelRecurringRequestsController } from './panel/panel-recurring-requests.controller';
 import { WebSafetyController } from './panel/web-safety.controller';
+import { ClubDirectoryService } from './public/club-directory.service';
 import { PublicController } from './public/public.controller';
 import { RecurringBookingsService } from './recurring-bookings/recurring-bookings.service';
 import { RecurringDatesService } from './recurring-bookings/recurring-dates.service';
@@ -70,6 +71,7 @@ import { RecurringRequestsService } from './recurring-bookings/recurring-request
     CustomersService,
     CustomerTrustService,
     TurnstileService,
+    ClubDirectoryService,
     PublicBookingsService,
     PanelBookingsService,
     PanelAgendaService,

@@ -10,6 +10,7 @@ import { ClubsService } from '@/clubs/clubs.service';
 import { notFound } from '@/common/api-error';
 import { TurnstileService } from '@/common/turnstile.service';
 import { Court } from '@/courts/court.entity';
+import { ClubDirectoryService } from './club-directory.service';
 import { AvailabilityQueryDto, CreatePublicBookingDto } from './public.dto';
 
 const TOKEN_RE = /^[A-Za-z0-9_-]{40,60}$/;
@@ -27,8 +28,15 @@ export class PublicController {
     private readonly availability: AvailabilityService,
     private readonly bookings: PublicBookingsService,
     private readonly turnstile: TurnstileService,
+    private readonly directory: ClubDirectoryService,
     @InjectRepository(Court) private readonly courts: Repository<Court>,
   ) {}
+
+  /** Landing: clubes que toman reservas, en orden aleatorio, con sus próximos horarios libres. */
+  @Get('clubs')
+  async directoryList() {
+    return { clubs: await this.directory.list() };
+  }
 
   @Get('clubs/:slug')
   async club(@Param('slug') slug: string) {
