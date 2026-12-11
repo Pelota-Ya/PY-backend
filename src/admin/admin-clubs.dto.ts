@@ -19,6 +19,7 @@ import {
 import type { ClubLifecycle } from '@/clubs/club.entity';
 import { Trim, TrimToUndefined } from '@/common/transforms';
 import { CourtDto } from '@/courts/court.dto';
+import { PERSON_NAME, PERSON_NAME_MESSAGE } from '../common/person-name';
 
 export const LIFECYCLES: ClubLifecycle[] = ['lead', 'onboarding', 'pilot', 'active', 'suspended', 'churned'];
 /** Rutas propias de la web pública: un club con ese link la taparía. */
@@ -72,6 +73,7 @@ export class OwnerDto {
   @IsString()
   @MinLength(2, { message: 'Ingresá el nombre del dueño.' })
   @MaxLength(80, { message: 'El nombre del dueño puede tener hasta 80 letras.' })
+  @Matches(PERSON_NAME, { message: PERSON_NAME_MESSAGE })
   name!: string;
 
   @Trim()

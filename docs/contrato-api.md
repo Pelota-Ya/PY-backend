@@ -7,7 +7,8 @@ Lo mantiene la skill `/contrato-api`. Los tipos de `pelota-ya-frontend/lib/types
 - Base local: `http://localhost:3001`.
 - Fechas: ISO 8601 en UTC (`2026-12-02T00:00:00.000Z`). El cliente las muestra en `timezone` del club.
 - Fechas de calendario: `YYYY-MM-DD` en hora del club.
-- Dinero: pesos enteros, sin centavos.
+- Dinero: pesos enteros, sin centavos. Todo precio que se carga va de 0 a 100.000.000.
+- Nombres de persona (`name` de la reserva web, `customerName` del turno manual y del turno fijo, `owner.name` del alta de club): letras con tildes y ñ, espacios, apóstrofo, punto y guion (`PERSON_NAME` en `src/common/person-name.ts`). Otro carácter → 400 con el mensaje "Empezá con una letra. Solo letras, espacios, apóstrofo, punto o guion.". Los clientes usan la misma regla en `lib/input-rules.ts`.
 - Errores: `{ statusCode, code, message, details? }`. `message` está en español para mostrar; `code` es estable para lógica; `details` (solo en algunos errores) trae datos para resolverlo.
 - Sesión del panel: cookie `py_session` (httpOnly, 12 h). El cliente usa `credentials: 'include'`.
 - CSRF: todo POST/PATCH/DELETE que venga de un navegador tiene que traer un `Origin` incluido en `CORS_ORIGINS`. Si no, la API responde 403 `BAD_ORIGIN`.
