@@ -165,6 +165,7 @@ describe('Panel: jugadores del club', () => {
     expect(await names('ANGEL')).toEqual(['Ángel Díaz']);
     expect(await names('pérez')).toEqual(['Juan Pérez']);
     expect(await names('011 15-5555-0001')).toEqual(['Juan Pérez']);
+    expect(await names('15 5555-0001')).toEqual(['Juan Pérez']);
     expect(await names('+54 9 11 5555-0002')).toEqual(['Ángel Díaz']);
     expect(await names('5555000')).toEqual(['Juan Pérez', 'Ángel Díaz', '100% Ruiz'].sort(byName));
     // El % se busca tal cual, no como comodín.

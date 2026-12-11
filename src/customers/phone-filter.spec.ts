@@ -11,6 +11,13 @@ describe('phoneFilter (buscar un jugador por celular)', () => {
     expect(phoneFilter('0221')).toEqual({ exact: false, value: '%221%' });
   });
 
+  it('sin característica, con el 15 adelante, busca el número sin el 15', () => {
+    expect(phoneFilter('15 3456-7890')).toEqual({ exact: false, value: '%34567890%' });
+    expect(phoneFilter('15-345678')).toEqual({ exact: false, value: '%345678%' });
+    // Corto: puede ser parte de cualquier número, el 15 se busca tal cual.
+    expect(phoneFilter('1534')).toEqual({ exact: false, value: '%1534%' });
+  });
+
   it('menos de 3 dígitos no filtra por celular', () => {
     expect(phoneFilter('12')).toBeNull();
   });
