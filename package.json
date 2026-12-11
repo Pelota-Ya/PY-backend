@@ -18,6 +18,7 @@
     "migration:run": "npm run typeorm -- migration:run",
     "migration:revert": "npm run typeorm -- migration:revert",
     "seed": "ts-node -r tsconfig-paths/register scripts/seed.ts",
+    "seed:e2e": "ts-node -r tsconfig-paths/register scripts/e2e-seed.ts",
     "admin:create": "ts-node -r tsconfig-paths/register scripts/admin-create.ts",
     "admin:reset-2fa": "ts-node -r tsconfig-paths/register scripts/reset-2fa.ts",
     "db:up": "docker compose up -d",
