@@ -46,7 +46,7 @@ describe('Admin: clubes', () => {
     if (clubs.length) await ds.getRepository(AdminAudit).delete({ clubId: In(clubs.map((c) => c.id)) });
     await ds.getRepository(Club).delete({ slug: In(SLUGS) });
     await ds.query(`DELETE FROM admin_audit_log WHERE detail->>'email' LIKE '%@test-admin-clubs.test'`);
-    await ds.getRepository(User).delete({ email: In([...PEOPLE, mail('dueno')]) });
+    await ds.getRepository(User).delete({ email: In([...PEOPLE, mail('dueno'), mail('encargado')]) });
   };
 
   const club = {
@@ -176,6 +176,18 @@ describe('Admin: clubes', () => {
       expect((await save(ok)).status).toBe(201);
       expect((await save(ok)).body.id).toBe(body.id);
       expect((await login('/auth/login', mail('dueno'))).status).toBe(200);
+    });
+
+    it('una cuenta que no es dueña de ningún club pierde su contraseña al sumarla como dueño', async () => {
+      // La pudo crear otro dueño al invitarla como encargado: ese dueño sabe la contraseña.
+      const passwordHash = await bcrypt.hash(PASSWORD, 4);
+      await ds.getRepository(User).save({ email: mail('encargado'), name: 'Encargado', passwordHash });
+      const r = await http()
+        .post(`/admin/clubs/${clubId}/owners`)
+        .set('Cookie', cookies.boss)
+        .send({ name: 'Encargado', email: mail('encargado') });
+      expect(r.status).toBeLessThan(300);
+      expect((await login('/auth/login', mail('encargado'))).status).toBe(401);
     });
   });
 

@@ -3,6 +3,8 @@ import { APP_GUARD } from '@nestjs/core';
 import { ScheduleModule } from '@nestjs/schedule';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { ClubStaffService } from './club-members/club-staff.service';
+import { PanelMembersController } from './panel/panel-members.controller';
 import { AdminModule } from './admin/admin.module';
 import { AuthModule } from './auth/auth.module';
 import { AvailabilityService } from './availability/availability.service';
@@ -60,6 +62,7 @@ import { RecurringRequestsService } from './recurring-bookings/recurring-request
     PanelRecurringController,
     PanelRecurringRequestsController,
     WebSafetyController,
+    PanelMembersController,
   ],
   providers: [
     // Orden de guards globales: throttle → JwtAuthGuard (registrado en AuthModule).
@@ -84,6 +87,7 @@ import { RecurringRequestsService } from './recurring-bookings/recurring-request
     BookingLifecycleService,
     BookingOutcomesService,
     BurstAlertService,
+    ClubStaffService,
   ],
 })
 export class AppModule {}
