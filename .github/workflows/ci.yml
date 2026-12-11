@@ -82,3 +82,123 @@ jobs:
           count=$(ls migrations/*.ts | wc -l)
           for _ in $(seq "$count"); do npm run migration:revert; done
           npm run migration:run
+
+  # The player's booking flow, the club panel and the admin, end to end against this API branch. PRs only: this repo is
+  # private and Actions minutes count.
+  e2e:
+    name: E2E ${{ matrix.app }} (Playwright, mobile)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - app: frontend
+            repo: Pelota-Ya/PY-frontend
+          - app: dashboard
+            repo: Pelota-Ya/PY-dashboard
+          - app: admin
+            repo: Pelota-Ya/PY-admin
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: pelotaya
+          POSTGRES_PASSWORD: pelotaya_ci
+          POSTGRES_DB: pelotaya
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U pelotaya -d pelotaya"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgres://pelotaya:pelotaya_ci@localhost:5432/pelotaya
+      CORS_ORIGINS: http://localhost:3000,http://localhost:3002,http://localhost:3003
+      TRUST_PROXY_HOPS: 0
+      # Cloudflare's public Turnstile test keys (always pass). Not secrets.
+      TURNSTILE_SECRET_KEY: 1x0000000000000000000000000000000AA
+      NEXT_PUBLIC_TURNSTILE_SITE_KEY: 1x00000000000000000000AA
+      NEXT_PUBLIC_API_URL: http://localhost:3001
+      NEXT_PUBLIC_SITE_URL: http://localhost:3000
+      NEXT_PUBLIC_PANEL_URL: http://localhost:3002
+      NEXT_TELEMETRY_DISABLED: 1
+      E2E_API_DIR: ../api
+
+    defaults:
+      run:
+        working-directory: app
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: api
+
+      # Same-named branch in the front repo if it exists (sibling PRs), else the PR base, else develop.
+      - name: Pick the ${{ matrix.app }} branch
+        id: app
+        working-directory: .
+        env:
+          # Via env, never pasted into the script: a branch name could carry shell code.
+          HEAD: ${{ github.head_ref }}
+          BASE: ${{ github.base_ref }}
+          REPO: ${{ matrix.repo }}
+        run: |
+          for ref in "$HEAD" "$BASE" develop; do
+            if [ -n "$ref" ] && git ls-remote --exit-code "https://github.com/$REPO.git" "refs/heads/$ref" >/dev/null; then
+              echo "ref=$ref" >> "$GITHUB_OUTPUT"
+              echo "${{ matrix.app }} branch: $ref"
+              exit 0
+            fi
+          done
+          exit 1
+
+      - uses: actions/checkout@v5
+        with:
+          repository: ${{ matrix.repo }}
+          ref: ${{ steps.app.outputs.ref }}
+          path: app
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: api/.nvmrc
+          cache: npm
+          cache-dependency-path: |
+            app/package-lock.json
+            api/package-lock.json
+
+      - name: Generate API secrets
+        run: |
+          echo "JWT_SECRET=$(openssl rand -base64 48)" >> "$GITHUB_ENV"
+          echo "TOTP_ENCRYPTION_KEY=$(node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))")" >> "$GITHUB_ENV"
+
+      - name: Build the API and migrate
+        working-directory: api
+        run: |
+          npm ci
+          npm run build
+          npm run migration:run
+
+      - run: npm ci
+
+      - name: Build ${{ matrix.app }}
+        run: npm run build
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: E2E
+        run: npm run e2e
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report-${{ matrix.app }}
+          path: |
+            app/playwright-report
+            app/test-results
+          retention-days: 7
