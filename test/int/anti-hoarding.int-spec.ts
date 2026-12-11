@@ -171,6 +171,24 @@ describe('Freno al acaparamiento (Postgres)', () => {
       });
     });
 
+    it('quitar la confianza conserva los "no vino": con 2 en 90 días queda bloqueado; desbloquear los borra', async () => {
+      const phone = newPhone();
+      await history(phone, 'no_show', 40);
+      await history(phone, 'no_show', 3);
+      const c = await ensureCustomer(phone);
+      await trust.applyAction(club.id, c.id, 'trust', approverId, now);
+      await book(phone, at('2026-12-10', 9));
+
+      expect(await trust.applyAction(club.id, c.id, 'untrust', approverId, now)).toEqual({
+        tier: 'blocked',
+        strikes: 2,
+      });
+      await expect(book(phone, at('2026-12-10', 10))).rejects.toMatchObject({
+        response: { code: 'TOO_MANY_BOOKINGS' },
+      });
+      expect(await trust.applyAction(club.id, c.id, 'reset', approverId, now)).toEqual({ tier: 'new', strikes: 0 });
+    });
+
     it('un turno web jugado hace "conocido" recién cuando venció el plazo para marcar "no vino" (7 días)', async () => {
       const phone = newPhone();
       const c = await ensureCustomer(phone);
