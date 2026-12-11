@@ -20,6 +20,8 @@ export interface MemberView {
   role: ClubMember['role'];
   /** `invited`: todavía no eligió su contraseña. */
   status: 'active' | 'invited';
+  /** Ve el Resumen. El dueño siempre. */
+  canSeeStats: boolean;
   lastActiveAt: Date | null;
 }
 
@@ -137,6 +139,22 @@ export class ClubStaffService {
     });
   }
 
+  /** El dueño decide si un encargado ve el Resumen (ingresos y métricas). Corre en el próximo request del encargado. */
+  async setStatsAccess(clubId: string, memberId: string, canSeeStats: boolean, actor: Actor): Promise<MemberView> {
+    return this.ds.transaction(async (em) => {
+      const member = await this.staffMember(em, clubId, memberId);
+      if (member.canSeeStats !== canSeeStats) {
+        await em.update(ClubMember, { id: member.id }, { canSeeStats });
+        await audit(em, actor, {
+          action: 'staff_stats_access',
+          clubId,
+          detail: { userId: member.userId, canSeeStats },
+        });
+      }
+      return view({ ...member, canSeeStats });
+    });
+  }
+
   /** Solo encargados: a un dueño lo saca el equipo desde el admin. */
   private async staffMember(em: EntityManager, clubId: string, memberId: string) {
     const member = await em
@@ -147,7 +165,8 @@ export class ClubStaffService {
       .setLock('pessimistic_write', undefined, ['m'])
       .getOne();
     if (!member) throw notFound('No encontramos a esa persona en el club.');
-    if (member.role !== 'staff') throw conflict('NOT_STAFF', 'A un dueño no se lo puede quitar desde el panel.');
+    if (member.role !== 'staff')
+      throw conflict('NOT_STAFF', 'A un dueño no se lo puede cambiar ni quitar desde el panel.');
     return member;
   }
 }
@@ -161,6 +180,7 @@ function view(m: ClubMember): MemberView {
     phone: m.user.phone,
     role: m.role,
     status: m.user.passwordHash ? 'active' : 'invited',
+    canSeeStats: m.role === 'owner' || m.canSeeStats,
     lastActiveAt: m.lastActiveAt,
   };
 }

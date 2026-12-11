@@ -1,10 +1,22 @@
-import { Body, Controller, Delete, Get, HttpCode, Ip, Param, ParseUUIDPipe, Post, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Ip,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { ClubAccessGuard } from '@/auth/club-access.guard';
 import { ClubRoles, CurrentUser } from '@/auth/decorators';
 import { ClubStaffService } from '@/club-members/club-staff.service';
 import type { User } from '@/users/user.entity';
-import { InviteStaffDto } from './panel.dto';
+import { InviteStaffDto, UpdateMemberDto } from './panel.dto';
 
 /** Quién maneja el club: el dueño invita y quita encargados. Todo es solo del dueño. */
 @UseGuards(ClubAccessGuard)
@@ -39,6 +51,17 @@ export class PanelMembersController {
     @Ip() ip: string,
   ) {
     return this.staff.newLink(clubId, memberId, { userId: user.id, ip });
+  }
+
+  @Patch(':memberId')
+  update(
+    @Param('clubId', ParseUUIDPipe) clubId: string,
+    @Param('memberId', ParseUUIDPipe) memberId: string,
+    @Body() dto: UpdateMemberDto,
+    @CurrentUser() user: User,
+    @Ip() ip: string,
+  ) {
+    return this.staff.setStatsAccess(clubId, memberId, dto.canSeeStats, { userId: user.id, ip });
   }
 
   @Delete(':memberId')

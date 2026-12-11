@@ -57,7 +57,13 @@ export class AuthService {
       id: user.id,
       name: user.name,
       email: user.email,
-      clubs: memberships.map((m) => ({ id: m.club.id, name: m.club.name, slug: m.club.slug, role: m.role })),
+      clubs: memberships.map((m) => ({
+        id: m.club.id,
+        name: m.club.name,
+        slug: m.club.slug,
+        role: m.role,
+        canSeeStats: m.role === 'owner' || m.canSeeStats,
+      })),
     };
   }
 }
