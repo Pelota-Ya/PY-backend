@@ -123,7 +123,7 @@ export class AdminClubsService {
     if (exists && password) {
       throw bad(
         'OWNER_EXISTS',
-        'Ese email ya tiene usuario y entra con su contraseña de siempre. Borrá esta contraseña para sumarlo al club.',
+        'Ese email ya tiene usuario. Borrá esta contraseña para sumarlo al club.',
       );
     }
     return {
@@ -138,7 +138,7 @@ export class AdminClubsService {
     };
   }
 
-  /** Si el email ya tiene usuario (dueño de otro club), se lo suma a este sin tocarle nombre ni contraseña. */
+  /** Si el email ya tiene usuario, se lo suma a este club sin tocarle el nombre (la contraseña, ver resetPassword). */
   private async attachOwner(
     em: EntityManager,
     clubId: string,
@@ -155,11 +155,26 @@ export class AdminClubsService {
     if (await em.existsBy(ClubMember, { userId: user.id, clubId, role: 'owner' }))
       throw conflict('OWNER_ALREADY_IN_CLUB', 'Ese email ya es dueño de este club.');
     if (!user.phone && o.phone) await em.update(User, { id: user.id }, { phone: o.phone });
+    // Una cuenta que no es dueña de ningún club la pudo crear otro dueño (al invitar un encargado), que entonces sabe su
+    // contraseña: se la borramos y cerramos sus sesiones, y la elige con el link que le manda el equipo.
+    const resetPassword = !isNew && !(await em.existsBy(ClubMember, { userId: user.id, role: 'owner' }));
+    if (resetPassword) {
+      await em.update(
+        User,
+        { id: user.id },
+        {
+          passwordHash: null,
+          passwordLinkHash: null,
+          passwordLinkExpiresAt: null,
+          sessionVersion: () => 'session_version + 1',
+        },
+      );
+    }
     await em.upsert(ClubMember, { userId: user.id, clubId, role: 'owner' }, ['userId', 'clubId']);
     await audit(em, actor, {
       action: 'club_owner_added',
       clubId,
-      detail: { userId: user.id, email: user.email, newUser: isNew, withPassword: !!o.passwordHash },
+      detail: { userId: user.id, email: user.email, newUser: isNew, withPassword: !!o.passwordHash, resetPassword },
     });
   }
 
