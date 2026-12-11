@@ -19,11 +19,22 @@ import {
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { Trim } from '@/common/transforms';
+import { STATS_PERIODS, type StatsPeriod } from '@/stats/core/periods';
 import { PERSON_NAME, PERSON_NAME_MESSAGE } from '../common/person-name';
 
 export class AgendaQueryDto {
   @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'La fecha tiene que tener el formato AAAA-MM-DD.' })
   date!: string;
+}
+
+export class StatsQueryDto {
+  @IsOptional()
+  @IsIn(STATS_PERIODS, { message: 'Período inválido.' })
+  period?: StatsPeriod;
+
+  @IsOptional()
+  @Matches(/^[a-z0-9]{2,20}$/, { message: 'Deporte inválido.' })
+  sport?: string;
 }
 
 export class AgendaMonthQueryDto {
@@ -124,6 +135,11 @@ export class WebBookingSettingsDto {
 }
 
 /** El dueño invita a un encargado. */
+export class UpdateMemberDto {
+  @IsBoolean()
+  canSeeStats!: boolean;
+}
+
 export class InviteStaffDto {
   @IsString()
   @Trim()

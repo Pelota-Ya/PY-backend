@@ -30,6 +30,8 @@ import { CourtDeletionService } from './courts/court-deletion.service';
 import { CourtEditorService } from './courts/court-editor.service';
 import { PanelController } from './panel/panel.controller';
 import { PanelAgendaController } from './panel/panel-agenda.controller';
+import { PanelStatsController } from './panel/panel-stats.controller';
+import { ClubStatsService } from './stats/club-stats.service';
 import { PanelCourtsController } from './panel/panel-courts.controller';
 import { PanelRecurringController } from './panel/panel-recurring.controller';
 import { PanelRecurringRequestsController } from './panel/panel-recurring-requests.controller';
@@ -60,6 +62,7 @@ import { RecurringRequestsService } from './recurring-bookings/recurring-request
     PublicController,
     PanelController,
     PanelAgendaController,
+    PanelStatsController,
     PanelCourtsController,
     PanelRecurringController,
     PanelRecurringRequestsController,
@@ -81,6 +84,7 @@ import { RecurringRequestsService } from './recurring-bookings/recurring-request
     PublicBookingsService,
     PanelBookingsService,
     PanelAgendaService,
+    ClubStatsService,
     PanelBookingViewsService,
     RecurringMaterializerService,
     RecurringBookingsService,
