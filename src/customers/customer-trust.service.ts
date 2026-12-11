@@ -18,7 +18,7 @@ export interface CustomerTrust {
   strikes: number;
 }
 
-export type TrustAction = 'trust' | 'block' | 'reset';
+export type TrustAction = 'trust' | 'block' | 'untrust' | 'reset';
 
 interface HistoryRow {
   customer_id: string;
@@ -112,7 +112,9 @@ export class CustomerTrustService {
    * Acción del club sobre un cliente (queda registrado quién y cuándo):
    * - trust: de confianza (sin tope).
    * - block: bloqueado para la web (puede seguir reservando por teléfono con el club).
-   * - reset: saca la marca manual y deja sin efecto los "no vino" marcados hasta ahora (desbloquear o quitar confianza).
+   * - untrust: quita la confianza. Los "no vino" siguen contando: con 2 en 90 días queda bloqueado.
+   * - reset: desbloquear. Saca la marca manual y deja sin efecto los "no vino" marcados hasta ahora (si no, un
+   *   bloqueado por faltazos seguiría bloqueado).
    */
   async applyAction(clubId: string, customerId: string, action: TrustAction, userId: string, now = new Date()) {
     const audit = { trustUpdatedAt: now, trustUpdatedByUserId: userId };
@@ -121,7 +123,9 @@ export class CustomerTrustService {
         ? { trustOverride: 'trusted', ...audit }
         : action === 'block'
           ? { trustOverride: 'blocked', ...audit }
-          : { trustOverride: null, strikesClearedAt: now, ...audit };
+          : action === 'untrust'
+            ? { trustOverride: null, ...audit }
+            : { trustOverride: null, strikesClearedAt: now, ...audit };
     const r = await this.ds.getRepository(Customer).update({ id: customerId, clubId }, patch);
     if (r.affected !== 1) throw notFound('No encontramos ese cliente.');
     return this.trustOf(clubId, customerId, now);
