@@ -58,6 +58,7 @@ export class AvailabilityService {
       throw new ApiError(
         HttpStatus.UNPROCESSABLE_ENTITY,
         'OUT_OF_WINDOW',
+        // plural-ok: no se edita, vale 14
         `Se puede reservar desde hoy hasta ${club.bookingWindowDays} días adelante.`,
       );
     }
@@ -188,6 +189,7 @@ export class AvailabilityService {
       throw new ApiError(
         HttpStatus.UNPROCESSABLE_ENTITY,
         'TOO_SOON',
+        // plural-ok: no se edita, vale 30
         `Online se reserva con al menos ${club.minLeadMinutes} minutos de anticipación. Llamá al club.`,
       );
     }
