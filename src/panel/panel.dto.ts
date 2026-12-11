@@ -17,6 +17,7 @@ import {
   ValidateIf,
 } from 'class-validator';
 import { Trim } from '@/common/transforms';
+import { PERSON_NAME, PERSON_NAME_MESSAGE } from '../common/person-name';
 
 export class AgendaQueryDto {
   @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'La fecha tiene que tener el formato AAAA-MM-DD.' })
@@ -57,6 +58,7 @@ export class CreateManualBookingDto {
   @IsString()
   @Trim()
   @Length(2, 60, { message: 'Ingresá el nombre del cliente.' })
+  @Matches(PERSON_NAME, { message: PERSON_NAME_MESSAGE })
   customerName?: string;
 
   @ValidateIf((o: CreateManualBookingDto) => o.kind === 'booking')
@@ -67,6 +69,7 @@ export class CreateManualBookingDto {
   @IsOptional()
   @IsInt({ message: 'El precio tiene que ser un número entero.' })
   @Min(0)
+  @Max(100_000_000, { message: 'El precio puede ser de hasta $100.000.000.' })
   price?: number;
 
   @ValidateIf((o: CreateManualBookingDto) => o.kind === 'block')
