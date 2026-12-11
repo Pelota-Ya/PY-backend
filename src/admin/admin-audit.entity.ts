@@ -20,7 +20,8 @@ export type AuditAction =
   // Desde el panel: el dueño suma o quita encargados.
   | 'staff_invited'
   | 'staff_link_created'
-  | 'staff_removed';
+  | 'staff_removed'
+  | 'staff_stats_access';
 
 /** Registro de lo que hace el equipo desde el admin y de los cambios de acceso a un club. Solo se agrega: nunca se edita ni se borra. */
 @Entity('admin_audit_log')

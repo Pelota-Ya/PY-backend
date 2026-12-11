@@ -25,6 +25,10 @@ export class ClubMember extends BaseEntity {
   @Column({ type: 'varchar' })
   role!: ClubRole;
 
+  /** Si un encargado ve el Resumen (ingresos y métricas). Lo decide el dueño; el dueño lo ve siempre. */
+  @Column({ type: 'boolean', default: false })
+  canSeeStats!: boolean;
+
   /** Último uso del panel. Se actualiza como máximo cada 10 minutos (ClubAccessGuard). */
   @Column({ type: 'timestamptz', nullable: true })
   lastActiveAt!: Date | null;
