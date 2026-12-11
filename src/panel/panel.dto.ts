@@ -17,6 +17,7 @@ import {
   Min,
   ValidateIf,
 } from 'class-validator';
+import { Type } from 'class-transformer';
 import { Trim } from '@/common/transforms';
 import { PERSON_NAME, PERSON_NAME_MESSAGE } from '../common/person-name';
 
@@ -140,4 +141,26 @@ export class InviteStaffDto {
   @IsString()
   @MaxLength(30)
   phone?: string;
+}
+
+export class CustomersQueryDto {
+  /** Nombre (sin tildes, cualquier parte) o celular (completo o parte de los dígitos). */
+  @IsOptional()
+  @IsString()
+  @MaxLength(80, { message: 'La búsqueda puede tener hasta 80 letras.' })
+  q?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit = 50;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(100_000)
+  offset = 0;
 }
