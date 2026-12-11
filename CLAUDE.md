@@ -52,6 +52,7 @@ npm run start:dev            # http://localhost:3001
 npm test                     # unitarios (núcleo de disponibilidad, teléfonos, turnos fijos)
 npm run test:int             # integración contra Postgres (solapamientos, concurrencia)
 npm run build && npm run start:prod
+npm run seed:e2e -- <archivo>  # Club E2E para las pruebas Playwright de los fronts (solo base local o de CI)
 ```
 
 Puertos del workspace: frontend 3000 · api 3001 · dashboard 3002 · admin 3003.
