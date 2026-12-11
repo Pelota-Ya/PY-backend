@@ -89,8 +89,8 @@ export class CancelBatchDto {
 }
 
 export class TrustActionDto {
-  @IsIn(['trust', 'block', 'reset'], { message: 'Acción inválida.' })
-  action!: 'trust' | 'block' | 'reset';
+  @IsIn(['trust', 'block', 'untrust', 'reset'], { message: 'Acción inválida.' })
+  action!: 'trust' | 'block' | 'untrust' | 'reset';
 }
 
 export class WebBookingSettingsDto {
