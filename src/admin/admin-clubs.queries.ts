@@ -177,7 +177,11 @@ export class AdminClubsQueries {
         key: 'recurring',
         label: 'Turnos fijos',
         status: r.pending ? 'warning' : 'ok',
-        detail: r.pending ? `${r.pending} fechas chocan con otro turno` : 'Sin fechas en conflicto',
+        detail: !r.pending
+          ? 'Sin fechas en conflicto'
+          : r.pending === 1
+            ? '1 fecha choca con otro turno'
+            : `${r.pending} fechas chocan con otro turno`,
         checkedAt,
       },
     ];
