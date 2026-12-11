@@ -159,7 +159,11 @@ interface BookingRow {
 export function phoneFilter(text: string): { exact: boolean; value: string } | null {
   const full = normalizeArPhone(text);
   if (full) return { exact: true, value: full };
-  const digits = text.replace(/\D/g, '').replace(/^0/, '');
+  // "15 3456-7890" (sin característica, como lo dicta el jugador): el 15 no está en el E.164 guardado.
+  const digits = text
+    .replace(/\D/g, '')
+    .replace(/^0/, '')
+    .replace(/^15(?=\d{6})/, '');
   return digits.length >= 3 ? { exact: false, value: `%${digits}%` } : null;
 }
 
