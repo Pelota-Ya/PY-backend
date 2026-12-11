@@ -1,5 +1,6 @@
 import { IsBoolean, IsISO8601, IsOptional, IsString, IsUUID, Length, Matches, MaxLength } from 'class-validator';
 import { Trim } from '@/common/transforms';
+import { PERSON_NAME, PERSON_NAME_MESSAGE } from '../common/person-name';
 
 export class AvailabilityQueryDto {
   @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'La fecha tiene que tener el formato AAAA-MM-DD.' })
@@ -22,6 +23,7 @@ export class CreatePublicBookingDto {
   @IsString()
   @Trim()
   @Length(2, 60, { message: 'Ingresá tu nombre (entre 2 y 60 letras).' })
+  @Matches(PERSON_NAME, { message: PERSON_NAME_MESSAGE })
   name!: string;
 
   @IsString()

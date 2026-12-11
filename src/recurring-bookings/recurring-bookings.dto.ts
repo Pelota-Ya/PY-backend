@@ -1,16 +1,6 @@
-import {
-  IsInt,
-  IsOptional,
-  IsString,
-  IsUUID,
-  Length,
-  Matches,
-  Max,
-  MaxLength,
-  Min,
-  ValidateIf,
-} from 'class-validator';
+import { IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateIf } from 'class-validator';
 import { Trim, TrimToNull, TrimToUndefined } from '@/common/transforms';
+import { PERSON_NAME, PERSON_NAME_MESSAGE } from '../common/person-name';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const DATE_MESSAGE = 'La fecha tiene que tener el formato AAAA-MM-DD.';
@@ -44,6 +34,7 @@ export class CreateRecurringBookingDto {
   @IsString()
   @Trim()
   @Length(2, 60, { message: 'Ingresá el nombre del cliente.' })
+  @Matches(PERSON_NAME, { message: PERSON_NAME_MESSAGE })
   customerName!: string;
 
   @IsString()
@@ -61,6 +52,7 @@ export class CreateRecurringBookingDto {
   @IsOptional()
   @IsInt({ message: 'El precio tiene que ser un número entero.' })
   @Min(0, { message: 'El precio no puede ser negativo.' })
+  @Max(100_000_000, { message: 'El precio puede ser de hasta $100.000.000.' })
   price?: number;
 
   /** Fecha local desde la que rige. Sin cargar: hoy. */
