@@ -16,9 +16,13 @@ export type AuditAction =
   | 'password_link_created'
   | 'password_link_used'
   | 'court_created'
-  | 'court_updated';
+  | 'court_updated'
+  // Desde el panel: el dueño suma o quita encargados.
+  | 'staff_invited'
+  | 'staff_link_created'
+  | 'staff_removed';
 
-/** Registro de lo que hace el equipo desde el admin. Solo se agrega: nunca se edita ni se borra. */
+/** Registro de lo que hace el equipo desde el admin y de los cambios de acceso a un club. Solo se agrega: nunca se edita ni se borra. */
 @Entity('admin_audit_log')
 export class AdminAudit {
   @PrimaryGeneratedColumn('uuid')

@@ -3,6 +3,7 @@ import {
   ArrayMinSize,
   IsArray,
   IsBoolean,
+  IsEmail,
   IsIn,
   IsInt,
   IsISO8601,
@@ -119,4 +120,24 @@ export class WebBookingSettingsDto {
   @Min(5, { message: 'La ventana de la alerta es de 5 a 240 minutos.' })
   @Max(240, { message: 'La ventana de la alerta es de 5 a 240 minutos.' })
   burstWindowMinutes!: number;
+}
+
+/** El dueño invita a un encargado. */
+export class InviteStaffDto {
+  @IsString()
+  @Trim()
+  @Length(2, 80, { message: 'Ingresá el nombre del encargado (entre 2 y 80 letras).' })
+  @Matches(PERSON_NAME, { message: PERSON_NAME_MESSAGE })
+  name!: string;
+
+  @IsString()
+  @Trim()
+  @IsEmail({}, { message: 'Ingresá un email válido.' })
+  @MaxLength(200, { message: 'El email puede tener hasta 200 letras.' })
+  email!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(30)
+  phone?: string;
 }

@@ -31,17 +31,21 @@ export class PasswordLinkService {
   /** Para la pantalla del link: a quién saludar. No lo gasta (las vistas previas de WhatsApp lo abren). */
   async preview(token: string, now = new Date()): Promise<{ name: string; clubName: string | null }> {
     const user = await this.find(this.ds.manager, token, now, false);
-    const membership = await this.ds.getRepository(ClubMember).findOne({
-      where: { userId: user.id, role: 'owner' },
-      relations: { club: true },
-      order: { createdAt: 'ASC' },
-    });
+    // Dueño primero; si no es dueño de ningún club, el club donde lo invitaron como encargado.
+    const membership = await this.ds
+      .getRepository(ClubMember)
+      .createQueryBuilder('m')
+      .innerJoinAndSelect('m.club', 'c')
+      .where('m.userId = :userId', { userId: user.id })
+      .orderBy("m.role = 'owner'", 'DESC')
+      .addOrderBy('m.createdAt', 'ASC')
+      .getOne();
     return { name: user.name, clubName: membership?.club.name ?? null };
   }
 
   /**
    * Guarda la contraseña, gasta el link y cierra todas las sesiones abiertas del usuario.
-   * Queda en la auditoría de cada club del que es dueño: quién, cuándo y desde dónde.
+   * Queda en la auditoría de cada club del que es dueño o encargado: quién, cuándo y desde dónde.
    */
   async use(token: string, password: string, from: { ip: string; userAgent: string }, now = new Date()): Promise<User> {
     // Primero una búsqueda barata: un link inventado no nos hace calcular bcrypt.
@@ -50,8 +54,8 @@ export class PasswordLinkService {
     const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
     return this.ds.transaction(async (em) => {
       const user = await this.find(em, token, now, true);
-      const owned = await em.findBy(ClubMember, { userId: user.id, role: 'owner' });
-      for (const clubId of owned.length ? owned.map((m) => m.clubId) : [null]) {
+      const clubs = await em.findBy(ClubMember, { userId: user.id });
+      for (const clubId of clubs.length ? clubs.map((m) => m.clubId) : [null]) {
         await audit(
           em,
           { userId: user.id, ip: from.ip },
