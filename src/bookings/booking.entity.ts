@@ -124,16 +124,11 @@ export class Booking extends BaseEntity {
 
   /**
    * El jugador pidió este horario todas las semanas al reservar por la web. `approved`: el club lo hizo turno fijo
-   * (esta reserva es su primera fecha). Vigente solo mientras la reserva esté activa: ver `recurringRequestOf`.
+   * (esta reserva es su primera fecha). `pending` solo existe mientras la reserva está activa: cuando deja de estarlo,
+   * el trigger `bookings_clear_stale_recurring_request` lo pasa a null (migración ClearStaleRecurringRequests).
    */
   @Column({ type: 'varchar', nullable: true })
   recurringRequest!: RecurringRequestStatus | null;
 }
 
 export type RecurringRequestStatus = 'pending' | 'approved' | 'rejected';
-
-/** Un pedido pendiente de una reserva que ya no está activa (cancelada, rechazada) no se muestra como pendiente. */
-export function recurringRequestOf(b: Pick<Booking, 'recurringRequest' | 'status'>): RecurringRequestStatus | null {
-  if (b.recurringRequest === 'pending' && !ACTIVE_STATUSES.includes(b.status)) return null;
-  return b.recurringRequest;
-}
