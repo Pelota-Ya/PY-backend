@@ -181,6 +181,26 @@ describe('Pedido de turno fijo desde la web', () => {
     );
   });
 
+  it('un pedido no queda pendiente en la base cuando la reserva deja de estar activa', async () => {
+    const stored = async (id: string) => (await ds.getRepository(Booking).findOneByOrFail({ id })).recurringRequest;
+    // Al día siguiente, para no chocar con los horarios de los otros tests.
+    const next = addLocalDays(day, 1);
+    const cancelled = await book(10, true, next);
+    await app.get(PublicBookingsService).cancelByToken(cancelled.manageToken);
+    expect(await stored(cancelled.booking.id)).toBeNull();
+    // Lo cumple la base (trigger), no cada camino: vale igual para "no vino", jugado o cualquier UPDATE futuro.
+    for (const status of ['completed', 'no_show'] as const) {
+      const { booking } = await book(status === 'completed' ? 11 : 12, true, next);
+      await ds.getRepository(Booking).update({ id: booking.id }, { status });
+      expect(await stored(booking.id)).toBeNull();
+    }
+    // Un pedido ya resuelto se conserva aunque la reserva se cancele.
+    const rejected = await book(13, true, next);
+    await as('staff').post(`${base()}/bookings/${rejected.booking.id}/recurring-request/reject`);
+    await app.get(PublicBookingsService).cancelByToken(rejected.manageToken);
+    expect(await stored(rejected.booking.id)).toBe('rejected');
+  });
+
   it('aprobar el fijo de un número nuevo pendiente de aprobación también aprueba la reserva', async () => {
     await ds.getRepository(Club).update({ id: club.id }, { requireApprovalForNew: true });
     club = await ds.getRepository(Club).findOneByOrFail({ id: club.id });
