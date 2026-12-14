@@ -12,6 +12,7 @@ import request from 'supertest';
 import { DataSource, In } from 'typeorm';
 import { AppModule } from '@/app.module';
 import { addLocalDays, instantToLocalDate, localDayOfWeek } from '@/availability/core/local-time';
+import { Booking } from '@/bookings/booking.entity';
 import { Club } from '@/clubs/club.entity';
 import { ClubMember } from '@/clubs/club-member.entity';
 import { ApiExceptionFilter } from '@/common/api-exception.filter';
@@ -78,17 +79,15 @@ describe('Panel: turnos fijos de algunas semanas del mes', () => {
     court = await ds
       .getRepository(Court)
       .save({ clubId: club.id, name: 'Cancha 1', sportCode: 'futbol5', slotMinutes: 60 });
-    await ds
-      .getRepository(PriceRule)
-      .save(
-        [0, 1, 2, 3, 4, 5, 6].map((d) => ({
-          courtId: court.id,
-          dayOfWeek: d,
-          startMinute: 9 * 60,
-          endMinute: 0,
-          price: 30000,
-        })),
-      );
+    await ds.getRepository(PriceRule).save(
+      [0, 1, 2, 3, 4, 5, 6].map((d) => ({
+        courtId: court.id,
+        dayOfWeek: d,
+        startMinute: 9 * 60,
+        endMinute: 0,
+        price: 30000,
+      })),
+    );
 
     const passwordHash = await bcrypt.hash(PASSWORD, 4);
     const user = await ds.getRepository(User).save({ email: EMAIL, name: 'staff', passwordHash });
@@ -126,6 +125,27 @@ describe('Panel: turnos fijos de algunas semanas del mes', () => {
     expect(edited.body.cancelledCount).toBe(booked.length);
     expect(edited.body.recurringBooking.weeksOfMonth).toEqual([3, 4, 5]);
     expect(weeksOf(edited.body.recurringBooking.upcoming).every((w) => w >= 3)).toBe(true);
+  });
+
+  it('sacar una semana no le cambia el precio a las fechas que se conservan (el precio queda congelado)', async () => {
+    const r = await create({ startMinute: 14 * 60 });
+    expect(r.status).toBe(201);
+    const kept = (await ds.getRepository(Booking).findBy({ recurringBookingId: r.body.id })).filter(
+      (b) => weekOfMonth(instantToLocalDate(b.startsAt, TZ)) !== 5,
+    );
+    expect(kept.every((b) => b.price === 30000)).toBe(true);
+    await ds.getRepository(PriceRule).update({ courtId: court.id }, { price: 45000 });
+    try {
+      const edited = await http()
+        .patch(`${base()}/${r.body.id}`)
+        .set('Cookie', cookie)
+        .send({ weeksOfMonth: [1, 2, 3, 4] });
+      expect(edited.status).toBe(200);
+      const after = await ds.getRepository(Booking).findBy({ id: In(kept.map((b) => b.id)) });
+      expect(after.map((b) => [b.status, b.price])).toEqual(kept.map(() => ['confirmed', 30000]));
+    } finally {
+      await ds.getRepository(PriceRule).update({ courtId: court.id }, { price: 30000 });
+    }
   });
 
   it('no pisa a otro turno fijo del mismo horario si van en semanas distintas', async () => {

@@ -80,6 +80,30 @@ describe('rulesOverlap', () => {
     expect(rulesOverlap(fifth, { ...rule, startsOn: '2027-01-01' }, TZ)).toBe(true);
   });
 
+  it('al editar, lo que ya pasó no choca: un 5º martes de hace meses no frena a uno que termina antes del próximo', () => {
+    // Lunes. Desde hoy (13/12/2026) hasta el fin (20/1/2027) no hay ningún 5º lunes: el 28/12 es el 4º y enero 2027
+    // no tiene. El último 5º lunes fue el 30/11/2026, que ya pasó.
+    const editing = { ...rule, dayOfWeek: 1, weeksOfMonth: [1, 2, 5], startsOn: '2026-03-01', endsOn: '2027-01-20' };
+    const fifth = { ...rule, dayOfWeek: 1, weeksOfMonth: [5], startsOn: '2026-03-01' };
+    expect(rulesOverlap(editing, fifth, TZ)).toBe(true); // sin "hoy", mira desde marzo
+    expect(rulesOverlap(editing, fifth, TZ, '2026-12-13')).toBe(false);
+  });
+
+  it('cruzando la medianoche pueden tardar más de un año en cruzarse', () => {
+    // Domingo 23:00 a 01:00 del 5º domingo contra lunes 00:00 del 1º lunes: solo chocan si ese domingo es el último
+    // día del mes. Entre el 30/6/2030 y el 31/8/2031 no hay ninguno.
+    const sunday = {
+      ...rule,
+      dayOfWeek: 0,
+      startMinute: 23 * 60,
+      durationMinutes: 120,
+      weeksOfMonth: [5],
+      startsOn: '2030-07-01',
+    };
+    const monday = { ...rule, dayOfWeek: 1, startMinute: 0, weeksOfMonth: [1], startsOn: '2030-07-01' };
+    expect(rulesOverlap(sunday, monday, TZ)).toBe(true);
+  });
+
   it('el 5º martes contra uno que termina antes del próximo 5º martes → no se pisan', () => {
     const fifth = { ...rule, weeksOfMonth: [5], startsOn: '2027-01-01' };
     expect(rulesOverlap(fifth, { ...rule, startsOn: '2027-01-01', endsOn: '2027-03-28' }, TZ)).toBe(false);
@@ -142,9 +166,24 @@ describe('clashMessage', () => {
       dayOfWeek: 2,
       startMinute: 21 * 60,
       durationMinutes: 60,
+      weeksOfMonth: [1, 2, 3, 4, 5],
       label: null,
       customerName: 'Pedro',
     };
     expect(clashMessage([fixed], TZ)).toBe('Choca con el turno fijo de Pedro (martes 21:00).');
+  });
+
+  it('un turno fijo de algunas semanas dice cuáles', () => {
+    const fixed: Clash = {
+      type: 'recurring',
+      recurringBookingId: 'r1',
+      dayOfWeek: 1,
+      startMinute: 18 * 60,
+      durationMinutes: 60,
+      weeksOfMonth: [2, 3],
+      label: 'Los del laburo',
+      customerName: 'Pedro',
+    };
+    expect(clashMessage([fixed], TZ)).toBe('Choca con el turno fijo de Los del laburo (2º y 3º lunes 18:00).');
   });
 });

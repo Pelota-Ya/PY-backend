@@ -42,7 +42,7 @@ export async function findClashes(
   ]);
 
   const clashingRules = rules.filter(
-    (r) => r.id !== ignoreRecurringId && (r.endsOn === null || r.endsOn >= today) && rulesOverlap(rule, r, tz),
+    (r) => r.id !== ignoreRecurringId && (r.endsOn === null || r.endsOn >= today) && rulesOverlap(rule, r, tz, today),
   );
   const ruleIds = new Set(clashingRules.map((r) => r.id));
   const clashes: Clash[] = clashingRules.map((r) => ({
@@ -51,6 +51,7 @@ export async function findClashes(
     dayOfWeek: r.dayOfWeek,
     startMinute: r.startMinute,
     durationMinutes: r.durationMinutes,
+    weeksOfMonth: r.weeksOfMonth,
     label: r.label,
     customerName: r.customer.name,
   }));

@@ -37,15 +37,19 @@ export function bookingClashes<T extends TimedItem>(
  * fechas concretas (no las vigencias crudas): vigencias que se cruzan sin un día en común no chocan, y la última
  * noche de uno sí choca con la primera madrugada del otro. Si los dos van todas las semanas, alcanza con mirar los
  * primeros 9 días del período en que rigen los dos (uno antes, por las madrugadas). Si alguno va solo algunas semanas
- * del mes, pueden cruzarse recién en un mes con 5º lunes: se mira un año entero (más unos días).
+ * del mes, pueden cruzarse recién en un mes con 5º lunes (o, cruzando la medianoche, en el último día de un mes largo):
+ * se miran 430 días. Con `today`, se mira desde hoy: lo que ya pasó no choca (al editar, `startsOn` puede ser viejo).
  */
-export function rulesOverlap(a: RecurringRule, b: RecurringRule, tz: string): boolean {
+export function rulesOverlap(a: RecurringRule, b: RecurringRule, tz: string, today = ''): boolean {
   const open = '9999-12-31';
-  const from = addLocalDays(a.startsOn > b.startsOn ? a.startsOn : b.startsOn, -1);
+  const from = addLocalDays(
+    [a.startsOn, b.startsOn, today].reduce((x, y) => (x > y ? x : y)),
+    -1,
+  );
   const lastA = a.endsOn ?? open;
   const lastB = b.endsOn ?? open;
   const to = addLocalDays(lastA < lastB ? lastA : lastB, 1);
-  const span = isEveryWeek(a.weeksOfMonth) && isEveryWeek(b.weeksOfMonth) ? 9 : 372;
+  const span = isEveryWeek(a.weeksOfMonth) && isEveryWeek(b.weeksOfMonth) ? 9 : 430;
   const days = Math.min(daysBetween(from, to) + 1, span);
   if (days <= 0) return false;
   const occB = occurrencesBetween(b, from, days, tz);
@@ -69,6 +73,7 @@ export type Clash =
       dayOfWeek: number;
       startMinute: number;
       durationMinutes: number;
+      weeksOfMonth: number[];
       label: string | null;
       customerName: string;
     };
@@ -84,7 +89,8 @@ export function clashMessage(clashes: Clash[], tz: string, total = clashes.lengt
 function describe(c: Clash, tz: string): string {
   if (c.type === 'recurring') {
     const who = c.label ?? c.customerName;
-    return `el turno fijo de ${who} (${DAYS[c.dayOfWeek]} ${hhmm(c.startMinute)})`;
+    const weeks = isEveryWeek(c.weeksOfMonth) ? '' : `${ordinals(c.weeksOfMonth)} `;
+    return `el turno fijo de ${who} (${weeks}${DAYS[c.dayOfWeek]} ${hhmm(c.startMinute)})`;
   }
   const start = new TZDate(new Date(c.startsAt).getTime(), tz);
   const end = new TZDate(new Date(c.endsAt).getTime(), tz);
@@ -95,6 +101,12 @@ function describe(c: Clash, tz: string): string {
   }
   const who = c.customerName ? ` de ${c.customerName}` : '';
   return `el turno${who} del ${day} a las ${format(start, 'HH:mm')}`;
+}
+
+/** "1º y 2º", "1º, 3º y 5º". */
+function ordinals(weeks: number[]): string {
+  const list = weeks.map((w) => `${w}º`);
+  return list.length === 1 ? list[0] : `${list.slice(0, -1).join(', ')} y ${list[list.length - 1]}`;
 }
 
 function hhmm(minute: number): string {

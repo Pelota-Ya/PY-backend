@@ -99,10 +99,16 @@ export class RecurringEditorService {
             },
           );
         }
-        const repriced = rescheduled || dto.price !== undefined;
         for (const { row, startsAt, endsAt } of plan.keep) {
           // Las salteadas siguen salteadas (se mudan al horario nuevo de ese día, para que el job no las agende).
           const active = ACTIVE_STATUSES.includes(row.status);
+          // El precio de una fecha queda congelado: cambia si se mandó uno nuevo o si la fecha se movió (otra hora,
+          // otro largo u otra cancha). Sacar o sumar semanas no toca las fechas que se conservan.
+          const moved =
+            row.courtId !== schedule.courtId ||
+            row.startsAt.getTime() !== startsAt.getTime() ||
+            row.endsAt.getTime() !== endsAt.getTime();
+          const repriced = dto.price !== undefined || moved;
           await em.update(
             Booking,
             { id: row.id },

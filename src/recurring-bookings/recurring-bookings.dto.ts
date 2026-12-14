@@ -128,8 +128,8 @@ export class UpdateRecurringBookingDto {
   @Max(300, { message: 'La duración máxima es de 5 horas.' })
   durationMinutes?: number;
 
-  /** Qué vez de ese día en el mes le toca (1 a 5): [1, 2] = el 1º y el 2º lunes. Sin cargar: todas las semanas. */
-  @IsOptional()
+  /** Qué vez de ese día en el mes le toca (1 a 5). Sin mandar: quedan las que tenía (`null` no vale). */
+  @ValidateIf(sent('weeksOfMonth'))
   @IsArray({ message: WEEKS_MESSAGE })
   @ArrayNotEmpty({ message: WEEKS_MESSAGE })
   @ArrayMaxSize(5, { message: WEEKS_MESSAGE })
