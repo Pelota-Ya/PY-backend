@@ -1,7 +1,7 @@
 import { TZDate } from '@date-fns/tz';
 import { format } from 'date-fns';
 import { addLocalDays, instantToLocalDate, MINUTES_PER_DAY } from '@/availability/core/local-time';
-import { type Occurrence, occurrencesBetween, type RecurringRule } from '../occurrences';
+import { isEveryWeek, type Occurrence, occurrencesBetween, type RecurringRule } from '../occurrences';
 
 const DAYS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 
@@ -35,8 +35,9 @@ export function bookingClashes<T extends TimedItem>(
 /**
  * Dos turnos fijos de la misma cancha se pisan si alguna fecha real de uno se cruza con una del otro. Se comparan
  * fechas concretas (no las vigencias crudas): vigencias que se cruzan sin un día en común no chocan, y la última
- * noche de uno sí choca con la primera madrugada del otro. Como se repiten cada semana, alcanza con mirar los primeros
- * 9 días del período en que rigen los dos (uno antes, por las madrugadas).
+ * noche de uno sí choca con la primera madrugada del otro. Si los dos van todas las semanas, alcanza con mirar los
+ * primeros 9 días del período en que rigen los dos (uno antes, por las madrugadas). Si alguno va solo algunas semanas
+ * del mes, pueden cruzarse recién en un mes con 5º lunes: se mira un año entero (más unos días).
  */
 export function rulesOverlap(a: RecurringRule, b: RecurringRule, tz: string): boolean {
   const open = '9999-12-31';
@@ -44,7 +45,8 @@ export function rulesOverlap(a: RecurringRule, b: RecurringRule, tz: string): bo
   const lastA = a.endsOn ?? open;
   const lastB = b.endsOn ?? open;
   const to = addLocalDays(lastA < lastB ? lastA : lastB, 1);
-  const days = Math.min(daysBetween(from, to) + 1, 9);
+  const span = isEveryWeek(a.weeksOfMonth) && isEveryWeek(b.weeksOfMonth) ? 9 : 372;
+  const days = Math.min(daysBetween(from, to) + 1, span);
   if (days <= 0) return false;
   const occB = occurrencesBetween(b, from, days, tz);
   return occurrencesBetween(a, from, days, tz).some((x) =>

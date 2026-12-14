@@ -1,9 +1,24 @@
-import { IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateIf } from 'class-validator';
+import {
+  ArrayMaxSize,
+  ArrayNotEmpty,
+  IsArray,
+  IsInt,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Length,
+  Matches,
+  Max,
+  MaxLength,
+  Min,
+  ValidateIf,
+} from 'class-validator';
 import { Trim, TrimToNull, TrimToUndefined } from '@/common/transforms';
 import { PERSON_NAME, PERSON_NAME_MESSAGE } from '../common/person-name';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const DATE_MESSAGE = 'La fecha tiene que tener el formato AAAA-MM-DD.';
+const WEEKS_MESSAGE = 'Elegí al menos una semana del mes.';
 
 export class CreateRecurringBookingDto {
   /** Lo genera el cliente: si el alta se reintenta (doble toque, se cortó la red), no se duplica. */
@@ -30,6 +45,16 @@ export class CreateRecurringBookingDto {
   @Min(15, { message: 'La duración mínima es de 15 minutos.' })
   @Max(300, { message: 'La duración máxima es de 5 horas.' })
   durationMinutes?: number;
+
+  /** Qué vez de ese día en el mes le toca (1 a 5): [1, 2] = el 1º y el 2º lunes. Sin cargar: todas las semanas. */
+  @IsOptional()
+  @IsArray({ message: WEEKS_MESSAGE })
+  @ArrayNotEmpty({ message: WEEKS_MESSAGE })
+  @ArrayMaxSize(5, { message: WEEKS_MESSAGE })
+  @IsInt({ each: true, message: WEEKS_MESSAGE })
+  @Min(1, { each: true, message: WEEKS_MESSAGE })
+  @Max(5, { each: true, message: WEEKS_MESSAGE })
+  weeksOfMonth?: number[];
 
   @IsString()
   @Trim()
@@ -102,6 +127,16 @@ export class UpdateRecurringBookingDto {
   @Min(15, { message: 'La duración mínima es de 15 minutos.' })
   @Max(300, { message: 'La duración máxima es de 5 horas.' })
   durationMinutes?: number;
+
+  /** Qué vez de ese día en el mes le toca (1 a 5): [1, 2] = el 1º y el 2º lunes. Sin cargar: todas las semanas. */
+  @IsOptional()
+  @IsArray({ message: WEEKS_MESSAGE })
+  @ArrayNotEmpty({ message: WEEKS_MESSAGE })
+  @ArrayMaxSize(5, { message: WEEKS_MESSAGE })
+  @IsInt({ each: true, message: WEEKS_MESSAGE })
+  @Min(1, { each: true, message: WEEKS_MESSAGE })
+  @Max(5, { each: true, message: WEEKS_MESSAGE })
+  weeksOfMonth?: number[];
 
   @ValidateIf(customerSent)
   @IsString({ message: 'Ingresá el nombre del cliente.' })

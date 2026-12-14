@@ -1,5 +1,5 @@
 import { instantToLocalDate } from '@/availability/core/local-time';
-import { occurrencesBetween, type RecurringRule } from '../occurrences';
+import { normalizeWeeks, occurrencesBetween, type RecurringRule } from '../occurrences';
 
 /** Lo que define dónde y cuándo cae un turno fijo. Si cambia algo de esto, cambian sus fechas. */
 export interface Schedule {
@@ -7,15 +7,18 @@ export interface Schedule {
   dayOfWeek: number;
   startMinute: number;
   durationMinutes: number;
+  weeksOfMonth: number[];
 }
 
 /** El horario después de aplicar una edición: lo que no se manda queda como estaba. */
 export function nextSchedule(current: Schedule, patch: Partial<Schedule>): Schedule {
+  const weeks = patch.weeksOfMonth ?? current.weeksOfMonth;
   return {
     courtId: patch.courtId ?? current.courtId,
     dayOfWeek: patch.dayOfWeek ?? current.dayOfWeek,
     startMinute: patch.startMinute ?? current.startMinute,
     durationMinutes: patch.durationMinutes ?? current.durationMinutes,
+    weeksOfMonth: normalizeWeeks(weeks),
   };
 }
 
@@ -24,7 +27,8 @@ export function scheduleChanged(a: Schedule, b: Schedule): boolean {
     a.courtId !== b.courtId ||
     a.dayOfWeek !== b.dayOfWeek ||
     a.startMinute !== b.startMinute ||
-    a.durationMinutes !== b.durationMinutes
+    a.durationMinutes !== b.durationMinutes ||
+    normalizeWeeks(a.weeksOfMonth).join() !== normalizeWeeks(b.weeksOfMonth).join()
   );
 }
 

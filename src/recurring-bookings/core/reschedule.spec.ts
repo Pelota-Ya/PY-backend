@@ -6,7 +6,13 @@ const TZ = 'America/Argentina/Buenos_Aires';
 const h = (hours: number) => hours * 60;
 // 2026-12-08 es martes.
 const TUESDAY = '2026-12-08';
-const current: Schedule = { courtId: 'c1', dayOfWeek: 2, startMinute: h(21), durationMinutes: 60 };
+const current: Schedule = {
+  courtId: 'c1',
+  dayOfWeek: 2,
+  startMinute: h(21),
+  durationMinutes: 60,
+  weeksOfMonth: [1, 2, 3, 4, 5],
+};
 const rule = (s: Partial<Schedule>): RecurringRule => ({
   ...current,
   ...s,
@@ -30,11 +36,18 @@ describe('nextSchedule / scheduleChanged', () => {
     expect(scheduleChanged(current, nextSchedule(current, { dayOfWeek: 2, startMinute: h(21) }))).toBe(false);
   });
 
+  it('las semanas se guardan ordenadas y sin repetir: el mismo conjunto en otro orden no es un cambio', () => {
+    const next = nextSchedule(current, { weeksOfMonth: [5, 3, 1, 4, 2, 2] });
+    expect(next.weeksOfMonth).toEqual([1, 2, 3, 4, 5]);
+    expect(scheduleChanged(current, next)).toBe(false);
+  });
+
   it.each([
     ['día', { dayOfWeek: 4 }],
     ['hora', { startMinute: h(22) }],
     ['duración', { durationMinutes: 90 }],
     ['cancha', { courtId: 'c2' }],
+    ['semanas del mes', { weeksOfMonth: [1, 2] }],
   ])('cambiar la %s es un cambio de horario', (_, patch) => {
     const next = nextSchedule(current, patch);
     expect(next).toMatchObject(patch);
@@ -91,6 +104,13 @@ describe('planReschedule', () => {
     const late = [row('n', TUESDAY, h(23))];
     const plan = planReschedule(late, rule({ startMinute: h(23), durationMinutes: 120 }), TZ);
     expect(plan.keep[0].endsAt).toEqual(localToInstant('2026-12-09', h(1), TZ));
+  });
+
+  it('pasar a 1º y 2º martes conserva esas fechas y da de baja las demás', () => {
+    // 8/12 es el 2º martes; 15/12 el 3º; 1/6/2027 el 1º.
+    const plan = planReschedule(rows, rule({ weeksOfMonth: [1, 2] }), TZ);
+    expect(plan.keep.map((k) => k.row.id)).toEqual(['a', 'c']);
+    expect(plan.drop.map((r) => r.id)).toEqual(['b']);
   });
 
   it('una fecha después del fin del turno fijo no se conserva', () => {

@@ -1,7 +1,7 @@
 import { HttpStatus } from '@nestjs/common';
 import { ApiError } from '@/common/api-error';
 import { fitsSchedule, type ScheduleRule } from '@/courts/core/schedule';
-import { occurrencesBetween, type RecurringRule } from './occurrences';
+import { isEveryWeek, occurrencesBetween, type RecurringRule } from './occurrences';
 
 const DAYS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 
@@ -24,13 +24,14 @@ export function assertFitsSchedule(priceRules: ScheduleRule[], rule: RecurringRu
  * Con `now`, la fecha tiene que ser por jugar: la de hoy a una hora que ya pasó no cuenta.
  */
 export function assertHasDates(rule: RecurringRule, from: string, tz: string, now?: Date) {
-  // 8 días: si la de hoy ya pasó, la de la semana que viene todavía entra.
-  const dates = occurrencesBetween(rule, from, 8, tz).filter((o) => !now || o.startsAt > now);
+  // Todas las semanas: 8 días (si la de hoy ya pasó, la de la semana que viene todavía entra). Algunas semanas del
+  // mes: un año, porque un 5º lunes puede estar a varios meses.
+  const days = isEveryWeek(rule.weeksOfMonth) ? 8 : 372;
+  const dates = occurrencesBetween(rule, from, days, tz).filter((o) => !now || o.startsAt > now);
   if (dates.length === 0) {
-    throw new ApiError(
-      HttpStatus.UNPROCESSABLE_ENTITY,
-      'NO_DATES',
-      `No hay ningún ${DAYS[rule.dayOfWeek]} entre esas fechas.`,
-    );
+    const which = isEveryWeek(rule.weeksOfMonth)
+      ? `ningún ${DAYS[rule.dayOfWeek]}`
+      : 'ninguna fecha de este turno fijo';
+    throw new ApiError(HttpStatus.UNPROCESSABLE_ENTITY, 'NO_DATES', `No hay ${which} entre esas fechas.`);
   }
 }

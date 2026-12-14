@@ -38,6 +38,7 @@ export function recurringBookingView(r: RecurringBooking, bookings: Booking[], c
     dayOfWeek: r.dayOfWeek,
     startMinute: r.startMinute,
     durationMinutes: r.durationMinutes,
+    weeksOfMonth: r.weeksOfMonth,
     label: r.label,
     price: r.price,
     startsOn: r.startsOn,

@@ -9,7 +9,7 @@ import { ApiError, notFound } from '@/common/api-error';
 import { Court } from '@/courts/court.entity';
 import { CustomersService } from '@/customers/customers.service';
 import { assertFitsSchedule, assertHasDates } from './assert-fits-schedule';
-import type { RecurringRule } from './occurrences';
+import { EVERY_WEEK, normalizeWeeks, type RecurringRule } from './occurrences';
 import { findClashes } from './recurring-clash-finder';
 import type { CreateRecurringBookingDto } from './recurring-bookings.dto';
 import { RecurringBooking } from './recurring-booking.entity';
@@ -167,7 +167,14 @@ export class RecurringBookingsService {
       throw error(HttpStatus.BAD_REQUEST, 'BAD_RANGE', 'La fecha de fin tiene que ser después de la de inicio.');
     const durationMinutes = dto.durationMinutes ?? court.slotMinutes;
     if (durationMinutes % 15 !== 0) throw badDuration();
-    return { dayOfWeek: dto.dayOfWeek, startMinute: dto.startMinute, durationMinutes, startsOn, endsOn };
+    return {
+      dayOfWeek: dto.dayOfWeek,
+      startMinute: dto.startMinute,
+      durationMinutes,
+      weeksOfMonth: normalizeWeeks(dto.weeksOfMonth ?? EVERY_WEEK),
+      startsOn,
+      endsOn,
+    };
   }
 
   /** Que haya alguna fecha y que el turno caiga entero dentro del horario (contempla franjas que cruzan la medianoche). */

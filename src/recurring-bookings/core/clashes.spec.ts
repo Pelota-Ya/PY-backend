@@ -10,6 +10,7 @@ const rule: RecurringRule = {
   dayOfWeek: 2,
   startMinute: 21 * 60,
   durationMinutes: 60,
+  weeksOfMonth: [1, 2, 3, 4, 5],
   startsOn: '2026-12-01',
   endsOn: null,
 };
@@ -67,6 +68,21 @@ describe('rulesOverlap', () => {
 
   it('otro día → no se pisan', () => {
     expect(rulesOverlap(rule, { ...rule, dayOfWeek: 3 }, TZ)).toBe(false);
+  });
+
+  it('mismo horario pero en semanas distintas del mes (1º y 2º contra 3º y 4º) → no se pisan', () => {
+    expect(rulesOverlap({ ...rule, weeksOfMonth: [1, 2] }, { ...rule, weeksOfMonth: [3, 4] }, TZ)).toBe(false);
+  });
+
+  it('el 5º martes contra todos los martes → se pisan, aunque recién en un mes que tenga 5º martes', () => {
+    // Diciembre 2026 tiene 5 martes (el 29), así que acá se cruzan pronto; desde enero, recién en marzo 2027.
+    const fifth = { ...rule, weeksOfMonth: [5], startsOn: '2027-01-01' };
+    expect(rulesOverlap(fifth, { ...rule, startsOn: '2027-01-01' }, TZ)).toBe(true);
+  });
+
+  it('el 5º martes contra uno que termina antes del próximo 5º martes → no se pisan', () => {
+    const fifth = { ...rule, weeksOfMonth: [5], startsOn: '2027-01-01' };
+    expect(rulesOverlap(fifth, { ...rule, startsOn: '2027-01-01', endsOn: '2027-03-28' }, TZ)).toBe(false);
   });
 
   it('vigencias que no se cruzan → no se pisan', () => {

@@ -23,6 +23,7 @@ const changed = (live: RecurringBooking, rule: RecurringBooking) =>
   live.dayOfWeek !== rule.dayOfWeek ||
   live.startMinute !== rule.startMinute ||
   live.durationMinutes !== rule.durationMinutes ||
+  live.weeksOfMonth.join() !== rule.weeksOfMonth.join() ||
   live.customerId !== rule.customerId ||
   live.price !== rule.price ||
   live.startsOn !== rule.startsOn ||

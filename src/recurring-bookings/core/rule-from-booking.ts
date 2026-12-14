@@ -4,7 +4,7 @@ import {
   localDayOfWeek,
   localToInstant,
 } from '@/availability/core/local-time';
-import type { RecurringRule } from '../occurrences';
+import { EVERY_WEEK, type RecurringRule, weekOfMonth } from '../occurrences';
 
 type Slot = { startsAt: Date; endsAt: Date };
 
@@ -21,16 +21,17 @@ export function ruleFromBooking(b: Slot, tz: string): RecurringRule {
     dayOfWeek: localDayOfWeek(date, tz),
     startMinute,
     durationMinutes: instantToLocalMinute(b.endsAt, tz) + (endsNextDay ? 1440 : 0) - startMinute,
+    weeksOfMonth: [...EVERY_WEEK],
     startsOn: date,
     endsOn: null,
   };
 }
 
-/** Si la reserva cae exactamente en una fecha del turno fijo (mismo día, hora y duración, desde que empieza). */
+/** Si la reserva cae exactamente en una fecha del turno fijo (mismo día, semana del mes, hora y duración, en vigencia). */
 export function isOccurrenceOf(rule: RecurringRule, b: Slot, tz: string): boolean {
   const date = instantToLocalDate(b.startsAt, tz);
   if (date < rule.startsOn || (rule.endsOn && date > rule.endsOn)) return false;
-  if (localDayOfWeek(date, tz) !== rule.dayOfWeek) return false;
+  if (localDayOfWeek(date, tz) !== rule.dayOfWeek || !rule.weeksOfMonth.includes(weekOfMonth(date))) return false;
   return (
     b.startsAt.getTime() === localToInstant(date, rule.startMinute, tz).getTime() &&
     b.endsAt.getTime() === localToInstant(date, rule.startMinute + rule.durationMinutes, tz).getTime()
