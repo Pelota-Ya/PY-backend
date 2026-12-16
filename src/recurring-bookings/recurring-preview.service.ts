@@ -92,7 +92,7 @@ export class RecurringPreviewService {
         row?.courtId === schedule.courtId &&
         row.startsAt.getTime() === o.startsAt.getTime() &&
         row.endsAt.getTime() === o.endsAt.getTime();
-      const [clash] = same ? [] : await findDateClashes(em, club.id, schedule.courtId, o, o.date, tz, id);
+      const [clash] = same ? [] : await findDateClashes(em, club.id, schedule.courtId, o, tz, now, id);
       after.push(
         view(
           o,

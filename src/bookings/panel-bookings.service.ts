@@ -6,7 +6,10 @@ import { instantToLocalDate } from '@/availability/core/local-time';
 import type { Club } from '@/clubs/club.entity';
 import { ApiError, notFound } from '@/common/api-error';
 import { Court } from '@/courts/court.entity';
+import { Customer } from '@/customers/customer.entity';
 import { CustomersService } from '@/customers/customers.service';
+import { findUnscheduledDates, ruleClash } from '@/recurring-bookings/recurring-clash-finder';
+import { clashError } from '@/recurring-bookings/recurring-errors';
 import { Booking } from './booking.entity';
 import { cancelIfActive, insertBooking } from './booking-insert';
 
@@ -37,13 +40,18 @@ export class PanelBookingsService {
    * - Un turno tiene que caer entero dentro del horario de la cancha (sus franjas). Un bloqueo puede ir en cualquier
    *   horario: no ocupa nada que se pueda reservar.
    * - Nunca se pisa con otro turno o bloqueo: lo garantiza la constraint (SLOT_TAKEN).
+   * - Tampoco con una fecha de un turno fijo que el job todavía no agendó (RECURRING_CLASH), igual que en su alta.
    */
   async createManual(club: Club, userId: string | null, input: ManualBookingInput, now = new Date()) {
     const court = await this.courts.findOneBy({ id: input.courtId, clubId: club.id });
     if (!court) throw notFound('No encontramos esa cancha.');
     const minutes = (input.endsAt.getTime() - input.startsAt.getTime()) / 60_000;
-    if (minutes <= 0 || minutes % 15 !== 0) {
-      throw new ApiError(HttpStatus.BAD_REQUEST, 'BAD_RANGE', 'La duración tiene que ser de 15 minutos o múltiplos.');
+    if (minutes <= 0 || minutes % 15 !== 0 || minutes > 24 * 60) {
+      throw new ApiError(
+        HttpStatus.BAD_REQUEST,
+        'BAD_RANGE',
+        'La duración tiene que ser múltiplo de 15 minutos y de hasta 24 horas.',
+      );
     }
     if (instantToLocalDate(input.startsAt, club.timezone) < this.availability.today(club, now)) {
       throw new ApiError(
@@ -94,6 +102,18 @@ export class PanelBookingsService {
         createdByUserId: userId,
       },
       club.name,
+      async (em) => {
+        // Locks de cliente y cancha, en ese orden, como el alta de un turno fijo: no pasan las dos el chequeo a la vez.
+        if (customerId) await em.findOne(Customer, { where: { id: customerId }, lock: { mode: 'for_no_key_update' } });
+        // Sin FOR UPDATE: se trabaría (40P01) con el INSERT simultáneo de una reserva web, que también toca la cancha por la FK.
+        await em.findOne(Court, { where: { id: court.id }, lock: { mode: 'for_no_key_update' } });
+        const clashes = await findUnscheduledDates(em, club.id, [input], club.timezone, now);
+        if (clashes.length > 0)
+          throw clashError(
+            clashes.map((c) => ruleClash(c.rule)),
+            club.timezone,
+          );
+      },
     );
     return this.bookings.findOneOrFail({ where: { id: booking.id }, relations: { customer: true } });
   }

@@ -60,7 +60,7 @@ export class RecurringOccurrenceMoverService {
       if (!court) throw notFound('No encontramos esa cancha.');
       if (!court.active) throw courtInactive();
       assertFitsSchedule(court.priceRules, { dayOfWeek: localDayOfWeek(date, tz), startMinute, durationMinutes });
-      const clashes = await findDateClashes(em, club.id, courtId, { startsAt, endsAt }, date, tz, id);
+      const clashes = await findDateClashes(em, club.id, courtId, { startsAt, endsAt }, tz, now, id);
       if (clashes.length > 0) throw clashError(clashes, tz);
 
       // Si no cambió nada, el precio de esa fecha sigue congelado.

@@ -64,6 +64,14 @@ export class RecurringBookingsService {
     this.assertOpen(club, court, rule);
 
     const created = await this.ds.transaction(async (em) => {
+      // El cliente antes que la cancha, como el resto, para no trabarse entre sí. Si hay un choque se deshace.
+      const customer = await this.customers.upsertByPhone(
+        club.id,
+        dto.customerName,
+        dto.customerPhone,
+        { overwriteName: true },
+        em,
+      );
       // Lock de la cancha: dos altas simultáneas en la misma cancha no pasan las dos el chequeo de choques.
       await em.findOne(Court, { where: { id: court.id }, lock: { mode: 'pessimistic_write' } });
       // Doble toque: el otro pedido la guardó mientras este esperaba el lock.
@@ -78,13 +86,6 @@ export class RecurringBookingsService {
         now,
       );
       if (clashes.length > 0) throw clashError(clashes, club.timezone);
-      const customer = await this.customers.upsertByPhone(
-        club.id,
-        dto.customerName,
-        dto.customerPhone,
-        { overwriteName: true },
-        em,
-      );
       await em.insert(RecurringBooking, {
         id: dto.id,
         clubId: club.id,

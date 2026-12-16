@@ -20,6 +20,7 @@ import { ApiExceptionFilter } from '@/common/api-exception.filter';
 import { Court } from '@/courts/court.entity';
 import { Customer } from '@/customers/customer.entity';
 import { PriceRule } from '@/courts/price-rule.entity';
+import { RecurringBooking } from '@/recurring-bookings/recurring-booking.entity';
 import { User } from '@/users/user.entity';
 
 const TZ = 'America/Argentina/Buenos_Aires';
@@ -125,6 +126,7 @@ describe('Bloquear varios', () => {
 
   beforeEach(async () => {
     await ds.getRepository(Booking).delete({ clubId: club.id });
+    await ds.getRepository(RecurringBooking).delete({ clubId: club.id });
   });
 
   it('la vista previa muestra los turnos que se cancelan y no guarda nada', async () => {
@@ -134,8 +136,51 @@ describe('Bloquear varios', () => {
     expect(p.affected.map((b) => b.id)).toEqual([turno.id]);
     // C1 entero; C2 partido alrededor del bloqueo que ya estaba (9–10 y 12–23).
     expect(p.blocks).toBe(3);
-    expect(p).toMatchObject({ fromDate: SAT, toDate: SAT });
+    expect(p).toMatchObject({ fromDate: SAT, toDate: SAT, recurring: [] });
     expect(await ds.getRepository(Booking).countBy({ clubId: club.id })).toBe(2);
+  });
+
+  it('avisa qué turnos fijos quedan tapados en fechas sin agendar, y bloquear se puede igual', async () => {
+    // Sábados 21:00 en C1. De las fechas del rango, una está agendada y otra salteada.
+    const rule = await ds.getRepository(RecurringBooking).save({
+      clubId: club.id,
+      courtId: c1.id,
+      customerId: customer.id,
+      label: 'Los del sábado',
+      dayOfWeek: 6,
+      startMinute: 21 * 60,
+      durationMinutes: 60,
+      startsOn: SAT,
+    });
+    const [agendada, salteada] = ['2027-01-02', '2027-01-09'];
+    const turno = await put(c1, agendada, '21:00', '22:00');
+    await ds
+      .getRepository(Booking)
+      .update({ id: turno.id }, { recurringBookingId: rule.id, occurrenceDate: agendada, source: 'recurring' });
+    const skipped = await put(c1, salteada, '21:00', '22:00');
+    await ds
+      .getRepository(Booking)
+      .update(
+        { id: skipped.id },
+        { recurringBookingId: rule.id, occurrenceDate: salteada, source: 'recurring', status: 'cancelled' },
+      );
+
+    const range = spec({ fromDate: agendada, toDate: '2027-01-24' });
+    const p = await service.preview(club, range, now);
+    expect(p.affected.map((b) => b.id)).toEqual([turno.id]);
+    expect(p.recurring).toEqual([
+      {
+        recurringBookingId: rule.id,
+        courtId: c1.id,
+        label: 'Los del sábado',
+        customerName: 'Jugador Lluvia',
+        startMinute: 21 * 60,
+        durationMinutes: 60,
+        dates: ['2027-01-16', '2027-01-23'],
+      },
+    ]);
+    expect((await service.preview(club, { ...range, courtIds: [c2.id] }, now)).recurring).toEqual([]);
+    await expect(service.create(club, null, range, [turno.id], now)).resolves.toMatchObject({ created: 46 });
   });
 
   it('bloquea y cancela los turnos confirmados; la web del jugador ya no ofrece ese día', async () => {

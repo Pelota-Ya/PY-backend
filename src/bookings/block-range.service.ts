@@ -6,6 +6,8 @@ import { instantToLocalDate, isValidLocalDate } from '@/availability/core/local-
 import type { Club } from '@/clubs/club.entity';
 import { ApiError, isPgError, notFound, PG } from '@/common/api-error';
 import { Court } from '@/courts/court.entity';
+import type { RecurringBooking } from '@/recurring-bookings/recurring-booking.entity';
+import { findUnscheduledDates } from '@/recurring-bookings/recurring-clash-finder';
 import { ACTIVE_STATUSES, Booking } from './booking.entity';
 import {
   affectedBy,
@@ -52,7 +54,29 @@ export class BlockRangeService {
 
   async preview(club: Club, input: BlockRangeInput, now = new Date()) {
     const plan = await this.plan(this.ds.manager, club, input, now);
-    return this.summary(plan);
+    return { ...this.summary(plan), recurring: await this.coveredRecurring(club, plan.windows, now) };
+  }
+
+  /**
+   * Turnos fijos con fechas que quedan tapadas y todavía no se agendaron: no están en `affected` (no hay nada que
+   * cancelar) y, si no se avisa ahora, el choque recién aparece cuando el job llega a esa fecha.
+   */
+  private async coveredRecurring(club: Club, windows: BlockWindow[], now: Date) {
+    const byRule = new Map<string, { rule: RecurringBooking; dates: string[] }>();
+    for (const { rule, date } of await findUnscheduledDates(this.ds.manager, club.id, windows, club.timezone, now)) {
+      const item = byRule.get(rule.id) ?? { rule, dates: [] };
+      item.dates.push(date);
+      byRule.set(rule.id, item);
+    }
+    return [...byRule.values()].map(({ rule, dates }) => ({
+      recurringBookingId: rule.id,
+      courtId: rule.courtId,
+      label: rule.label,
+      customerName: rule.customer.name,
+      startMinute: rule.startMinute,
+      durationMinutes: rule.durationMinutes,
+      dates,
+    }));
   }
 
   async create(
