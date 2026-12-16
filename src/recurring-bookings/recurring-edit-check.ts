@@ -54,6 +54,9 @@ export async function prepareEdit(
   if (!current) throw ruleNotFound();
   if (!current.active || (current.endsOn !== null && current.endsOn < today)) throw notActive();
   const schedule = nextSchedule(current, dto);
+  // Acá y no con los demás chequeos: la vista previa los muestra como aviso y sigue, y una cancha ajena corta siempre.
+  if (schedule.courtId !== current.courtId && !(await em.existsBy(Court, { id: schedule.courtId, clubId: club.id })))
+    throw notFound('No encontramos esa cancha.');
   const reschedules = scheduleChanged(current, schedule);
   const plan = planEdit(current, schedule, dto.fromDate, today, now, tz);
   return {
@@ -95,7 +98,7 @@ export async function assertCanMove(
   if (!court.active) throw courtInactive();
   if (rule.durationMinutes % 15 !== 0) throw badDuration();
   assertFitsSchedule(court.priceRules, rule);
-  const clashes = await findClashes(em, courtId, rule, tz, today, now, { ignoreRecurringId: id });
+  const clashes = await findClashes(em, club.id, courtId, rule, tz, today, now, { ignoreRecurringId: id });
   if (clashes.length > 0) throw clashError(clashes, tz);
 }
 

@@ -81,9 +81,12 @@ export class RecurringDatesService {
       : { courtId: rule.courtId, startsAt: occ!.startsAt, endsAt: occ!.endsAt };
 
     // Lock de la cancha, como el alta: dos cambios a la vez en la cancha no pasan los dos el chequeo de choques.
-    const court = await em.findOne(Court, { where: { id: slot.courtId }, lock: { mode: 'pessimistic_write' } });
+    const court = await em.findOne(Court, {
+      where: { id: slot.courtId, clubId: club.id },
+      lock: { mode: 'pessimistic_write' },
+    });
     if (!court?.active) throw courtInactive();
-    const clashes = await findDateClashes(em, slot.courtId, slot, date, club.timezone, id);
+    const clashes = await findDateClashes(em, club.id, slot.courtId, slot, date, club.timezone, id);
     if (clashes.length > 0) throw clashError(clashes, club.timezone);
 
     const price = rule.price ?? (await this.availability.priceAt(club, slot.courtId, slot.startsAt)) ?? row.price;

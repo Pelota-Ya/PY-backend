@@ -50,6 +50,7 @@ export function rulesOverlap(
   /** Fechas de `a` que no van a usar su horario. */
   skipDates: ReadonlySet<string> = new Set(),
 ): boolean {
+  if (!sameWeekTime(a, b)) return false;
   const open = '9999-12-31';
   const from = addLocalDays(
     [a.startsOn, b.startsOn, today].reduce((x, y) => (x > y ? x : y)),
@@ -66,6 +67,14 @@ export function rulesOverlap(
   return occurrencesBetween(a, from, days, tz).some(
     (x) => !skipDates.has(x.date) && occB.some((y) => x.startsAt < y.endsAt && y.startsAt < x.endsAt),
   );
+}
+
+/** Si el día y la hora se cruzan en la semana (también por la medianoche). Evita recorrer fechas de los que nunca se tocan. */
+function sameWeekTime(a: RecurringRule, b: RecurringRule): boolean {
+  const week = 7 * MINUTES_PER_DAY;
+  const gap = (b.dayOfWeek - a.dayOfWeek) * MINUTES_PER_DAY + b.startMinute - a.startMinute;
+  const mod = (n: number) => ((n % week) + week) % week;
+  return mod(gap) < a.durationMinutes || mod(-gap) < b.durationMinutes;
 }
 
 export type Clash =

@@ -12,6 +12,7 @@ import { RecurringBooking } from './recurring-booking.entity';
  */
 export async function findClashes(
   em: EntityManager,
+  clubId: string,
   courtId: string,
   rule: RecurringRule,
   tz: string,
@@ -30,9 +31,10 @@ export async function findClashes(
     ignoreRecurringId
       ? em.find(Booking, { where: { recurringBookingId: ignoreRecurringId, occurrenceDate: MoreThanOrEqual(today) } })
       : [],
-    em.find(RecurringBooking, { where: { courtId, active: true }, relations: { customer: true } }),
+    em.find(RecurringBooking, { where: { clubId, courtId, active: true }, relations: { customer: true } }),
     em.find(Booking, {
       where: {
+        clubId,
         courtId,
         status: In(ACTIVE_STATUSES),
         endsAt: MoreThan(from > now ? from : now),
@@ -77,6 +79,7 @@ export async function findClashes(
  */
 export async function findDateClashes(
   em: EntityManager,
+  clubId: string,
   courtId: string,
   slot: { startsAt: Date; endsAt: Date },
   date: string,
@@ -86,6 +89,7 @@ export async function findDateClashes(
   const [bookings, rules] = await Promise.all([
     em.find(Booking, {
       where: {
+        clubId,
         courtId,
         status: In(ACTIVE_STATUSES),
         startsAt: LessThan(slot.endsAt),
@@ -95,7 +99,7 @@ export async function findDateClashes(
       order: { startsAt: 'ASC' },
     }),
     em.find(RecurringBooking, {
-      where: { courtId, active: true, id: Not(ignoreRecurringId) },
+      where: { clubId, courtId, active: true, id: Not(ignoreRecurringId) },
       relations: { customer: true },
     }),
   ]);

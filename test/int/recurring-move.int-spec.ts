@@ -41,6 +41,7 @@ describe('Panel: mover una fecha y editar desde una fecha', () => {
   let court1: Court;
   let court2: Court;
   let otherRuleId: string;
+  let otherCourtId: string;
   let cookie: string;
   // Primera fecha: pasado mañana, para que ninguna fecha del test caiga en el pasado.
   const first = addLocalDays(instantToLocalDate(new Date(), TZ), 2);
@@ -118,6 +119,7 @@ describe('Panel: mover una fecha y editar desde una fecha', () => {
 
     const other = await clubs.save({ name: 'Otro', slug: SLUGS[1], address: '-', city: '-', lifecycle: 'pilot' });
     const otherCourt = await courts.save({ clubId: other.id, name: 'Ajena', sportCode: 'padel', slotMinutes: 60 });
+    otherCourtId = otherCourt.id;
     const otherCustomer = await ds
       .getRepository(Customer)
       .save({ clubId: other.id, name: 'Ajeno', phoneE164: '+5491100000000' });
@@ -485,6 +487,14 @@ describe('Panel: mover una fecha y editar desde una fecha', () => {
 
     it('no muestra turnos fijos de otro club', async () => {
       expect((await preview(otherRuleId, { startMinute: h(22) })).status).toBe(404);
+    });
+
+    it('no muestra quién ocupa una cancha de otro club', async () => {
+      const rule = await create();
+      // A las 20 la ocupa el turno fijo de "Ajeno".
+      const r = await preview(rule.id, { courtId: otherCourtId, startMinute: h(20) });
+      expect(r.status).toBe(404);
+      expect(JSON.stringify(r.body)).not.toContain('Ajeno');
     });
   });
 });

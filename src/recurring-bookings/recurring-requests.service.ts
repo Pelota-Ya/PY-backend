@@ -90,9 +90,18 @@ export class RecurringRequestsService {
       const court = await em.findOneOrFail(Court, { where: { id: b.courtId }, relations: { priceRules: true } });
       assertFitsSchedule(court.priceRules, rule);
       const adopted = await this.sameSlotBookings(em, b, rule, club.timezone, now);
-      const clashes = await findClashes(em, b.courtId, rule, club.timezone, this.availability.today(club, now), now, {
-        excludeBookingIds: new Set([b.id, ...adopted.map((x) => x.id)]),
-      });
+      const clashes = await findClashes(
+        em,
+        club.id,
+        b.courtId,
+        rule,
+        club.timezone,
+        this.availability.today(club, now),
+        now,
+        {
+          excludeBookingIds: new Set([b.id, ...adopted.map((x) => x.id)]),
+        },
+      );
       if (clashes.length > 0) throw clashError(clashes, club.timezone);
       await em.insert(RecurringBooking, {
         id: ruleId,

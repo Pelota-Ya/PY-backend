@@ -68,7 +68,15 @@ export class RecurringBookingsService {
       await em.findOne(Court, { where: { id: court.id }, lock: { mode: 'pessimistic_write' } });
       // Doble toque: el otro pedido la guardó mientras este esperaba el lock.
       if (await this.alreadyCreated(club, dto.id, em)) return false;
-      const clashes = await findClashes(em, court.id, rule, club.timezone, this.availability.today(club, now), now);
+      const clashes = await findClashes(
+        em,
+        club.id,
+        court.id,
+        rule,
+        club.timezone,
+        this.availability.today(club, now),
+        now,
+      );
       if (clashes.length > 0) throw clashError(clashes, club.timezone);
       const customer = await this.customers.upsertByPhone(
         club.id,
