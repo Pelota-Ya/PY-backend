@@ -9,7 +9,7 @@ import { ApiError, notFound } from '@/common/api-error';
 import { Court } from '@/courts/court.entity';
 import { CustomersService } from '@/customers/customers.service';
 import { assertFitsSchedule, assertHasDates } from './assert-fits-schedule';
-import type { RecurringRule } from './occurrences';
+import { EVERY_WEEK, normalizeWeeks, type RecurringRule } from './occurrences';
 import { findClashes } from './recurring-clash-finder';
 import type { CreateRecurringBookingDto } from './recurring-bookings.dto';
 import { RecurringBooking } from './recurring-booking.entity';
@@ -47,7 +47,7 @@ export class RecurringBookingsService {
         order: { dayOfWeek: 'ASC', startMinute: 'ASC' },
       })
     ).filter((r) => r.endsOn === null || r.endsOn >= today);
-    return this.views(rules, now);
+    return this.views(rules, club.timezone, now);
   }
 
   async create(club: Club, dto: CreateRecurringBookingDto, now = new Date()) {
@@ -68,7 +68,15 @@ export class RecurringBookingsService {
       await em.findOne(Court, { where: { id: court.id }, lock: { mode: 'pessimistic_write' } });
       // Doble toque: el otro pedido la guardó mientras este esperaba el lock.
       if (await this.alreadyCreated(club, dto.id, em)) return false;
-      const clashes = await findClashes(em, court.id, rule, club.timezone, this.availability.today(club, now), now);
+      const clashes = await findClashes(
+        em,
+        club.id,
+        court.id,
+        rule,
+        club.timezone,
+        this.availability.today(club, now),
+        now,
+      );
       if (clashes.length > 0) throw clashError(clashes, club.timezone);
       const customer = await this.customers.upsertByPhone(
         club.id,
@@ -167,7 +175,14 @@ export class RecurringBookingsService {
       throw error(HttpStatus.BAD_REQUEST, 'BAD_RANGE', 'La fecha de fin tiene que ser después de la de inicio.');
     const durationMinutes = dto.durationMinutes ?? court.slotMinutes;
     if (durationMinutes % 15 !== 0) throw badDuration();
-    return { dayOfWeek: dto.dayOfWeek, startMinute: dto.startMinute, durationMinutes, startsOn, endsOn };
+    return {
+      dayOfWeek: dto.dayOfWeek,
+      startMinute: dto.startMinute,
+      durationMinutes,
+      weeksOfMonth: normalizeWeeks(dto.weeksOfMonth ?? EVERY_WEEK),
+      startsOn,
+      endsOn,
+    };
   }
 
   /** Que haya alguna fecha y que el turno caiga entero dentro del horario (contempla franjas que cruzan la medianoche). */
@@ -183,10 +198,10 @@ export class RecurringBookingsService {
       relations: { customer: true, court: true },
     });
     if (!rule) throw ruleNotFound();
-    return (await this.views([rule], now))[0];
+    return (await this.views([rule], club.timezone, now))[0];
   }
 
-  private async views(rules: RecurringBooking[], now: Date) {
+  private async views(rules: RecurringBooking[], tz: string, now: Date) {
     const ids = rules.map((r) => r.id);
     if (ids.length === 0) return [];
     const [bookings, conflicts] = await Promise.all([
@@ -203,6 +218,7 @@ export class RecurringBookingsService {
         r,
         bookings.filter((b) => b.recurringBookingId === r.id),
         conflicts.filter((c) => c.recurringBookingId === r.id),
+        tz,
       ),
     );
   }

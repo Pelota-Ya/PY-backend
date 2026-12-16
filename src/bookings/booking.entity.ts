@@ -82,6 +82,17 @@ export class Booking extends BaseEntity {
   @Column({ type: 'uuid', nullable: true })
   recurringBookingId!: string | null;
 
+  /**
+   * Qué fecha (local) del turno fijo es esta reserva. Junto con `recurringBookingId` la identifica aunque se mueva de
+   * hora o de cancha. null si no es de un turno fijo.
+   */
+  @Column({ type: 'date', nullable: true })
+  occurrenceDate!: string | null;
+
+  /** El encargado cambió solo esta fecha (hora, duración o cancha): editar el turno fijo no la toca. */
+  @Column({ default: false })
+  occurrenceMoved!: boolean;
+
   @Column({ type: 'timestamptz', nullable: true })
   cancelledAt!: Date | null;
 

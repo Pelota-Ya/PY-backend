@@ -63,11 +63,18 @@ export class CourtEditorService {
     const now = new Date();
     const upcoming = { courtId, kind: 'booking' as const, status: In(ACTIVE_STATUSES), startsAt: MoreThan(now) };
 
+    // Los que ya terminaron (endsOn pasado) no cuentan: no hay nada que cancelar.
+    const { timezone } = await em.findOneByOrFail(Club, { id: clubId });
+    const running = [
+      { courtId, active: true, endsOn: IsNull() },
+      { courtId, active: true, endsOn: MoreThanOrEqual(instantToLocalDate(now, timezone)) },
+    ];
+
     if (court.active && !active) {
       // Un turno fijo seguiría creando reservas en una cancha que la agenda ya no muestra.
       if (
         (await em.existsBy(Booking, { courtId, status: In(ACTIVE_STATUSES), endsAt: MoreThan(now) })) ||
-        (await em.existsBy(RecurringBooking, { courtId, active: true }))
+        (await em.existsBy(RecurringBooking, running))
       ) {
         throw conflict(
           'COURT_HAS_BOOKINGS',
@@ -75,19 +82,14 @@ export class CourtEditorService {
         );
       }
     } else if (active && !confirmOutside) {
-      const club = await em.findOneByOrFail(Club, { id: clubId });
-      const today = instantToLocalDate(now, club.timezone);
       const [bookings, recurring] = await Promise.all([
         em.find(Booking, { where: upcoming, select: { startsAt: true, endsAt: true } }),
         em.find(RecurringBooking, {
-          where: [
-            { courtId, active: true, endsOn: IsNull() },
-            { courtId, active: true, endsOn: MoreThanOrEqual(today) },
-          ],
+          where: running,
           select: { dayOfWeek: true, startMinute: true, durationMinutes: true },
         }),
       ]);
-      const outside = outsideSchedule(rules, club.timezone, bookings, recurring, previous);
+      const outside = outsideSchedule(rules, timezone, bookings, recurring, previous);
       const total = outside.bookings + outside.recurring;
       if (total > 0) {
         throw conflict(

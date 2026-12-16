@@ -1,33 +1,53 @@
+import { instantToLocalDate } from '@/availability/core/local-time';
 import type { Booking } from '@/bookings/booking.entity';
 import type { RecurringBooking } from './recurring-booking.entity';
 import type { RecurringConflict } from './recurring-conflict.entity';
 
 /** Próxima fecha de un turno fijo: agendada, salteada por el club o sin agendar porque chocaba. */
 export interface UpcomingDate {
+  /** Qué fecha del turno fijo es (AAAA-MM-DD): la que se manda para saltearla o moverla. */
+  date: string;
   startsAt: string;
+  endsAt: string;
+  courtId: string;
   status: 'booked' | 'skipped' | 'conflict';
   bookingId: string | null;
   conflictId: string | null;
+  /** El encargado cambió solo esta fecha. */
+  moved: boolean;
 }
 
 /** Lo que ve el panel de un turno fijo. Necesita `customer` y `court` cargados. */
-export function recurringBookingView(r: RecurringBooking, bookings: Booking[], conflicts: RecurringConflict[]) {
+export function recurringBookingView(
+  r: RecurringBooking,
+  bookings: Booking[],
+  conflicts: RecurringConflict[],
+  tz: string,
+) {
   // Una fecha que ya tiene reserva no se muestra además como choque (aviso viejo de antes de que se liberara).
-  const booked = new Set(bookings.map((b) => b.startsAt.getTime()));
+  const booked = new Set(bookings.map((b) => b.occurrenceDate));
   const upcoming: UpcomingDate[] = [
     ...bookings.map((b): UpcomingDate => ({
+      date: b.occurrenceDate!,
       startsAt: b.startsAt.toISOString(),
+      endsAt: b.endsAt.toISOString(),
+      courtId: b.courtId,
       status: b.status === 'cancelled' ? 'skipped' : 'booked',
       bookingId: b.id,
       conflictId: null,
+      moved: b.occurrenceMoved,
     })),
     ...conflicts
-      .filter((c) => !booked.has(c.startsAt.getTime()))
+      .filter((c) => !booked.has(instantToLocalDate(c.startsAt, tz)))
       .map((c): UpcomingDate => ({
+        date: instantToLocalDate(c.startsAt, tz),
         startsAt: c.startsAt.toISOString(),
+        endsAt: new Date(c.startsAt.getTime() + r.durationMinutes * 60_000).toISOString(),
+        courtId: r.courtId,
         status: 'conflict',
         bookingId: null,
         conflictId: c.id,
+        moved: false,
       })),
   ].sort((a, b) => a.startsAt.localeCompare(b.startsAt));
 
@@ -38,6 +58,7 @@ export function recurringBookingView(r: RecurringBooking, bookings: Booking[], c
     dayOfWeek: r.dayOfWeek,
     startMinute: r.startMinute,
     durationMinutes: r.durationMinutes,
+    weeksOfMonth: r.weeksOfMonth,
     label: r.label,
     price: r.price,
     startsOn: r.startsOn,

@@ -1,22 +1,22 @@
+import { randomUUID } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { DataSource, type EntityManager, MoreThan } from 'typeorm';
+import { DataSource, IsNull, MoreThan, MoreThanOrEqual } from 'typeorm';
 import { AvailabilityService } from '@/availability/availability.service';
+import { addLocalDays, localToInstant } from '@/availability/core/local-time';
 import { ACTIVE_STATUSES, Booking } from '@/bookings/booking.entity';
 import { slotTaken } from '@/bookings/booking-insert';
 import type { Club } from '@/clubs/club.entity';
-import { isPgError, notFound, PG } from '@/common/api-error';
+import { isPgError, PG } from '@/common/api-error';
 import { Court } from '@/courts/court.entity';
 import { CustomersService } from '@/customers/customers.service';
-import { assertFitsSchedule, assertHasDates } from './assert-fits-schedule';
-import { nextSchedule, planReschedule, type Schedule, scheduleChanged } from './core/reschedule';
-import type { RecurringRule } from './occurrences';
-import { findClashes } from './recurring-clash-finder';
+import { planReschedule } from './core/reschedule';
 import type { UpdateRecurringBookingDto } from './recurring-bookings.dto';
 import { RecurringBooking } from './recurring-booking.entity';
 import { RecurringBookingsService } from './recurring-bookings.service';
 import { RecurringConflict } from './recurring-conflict.entity';
-import { badDuration, clashError, courtInactive, notActive, ruleNotFound } from './recurring-errors';
+import { assertCanMove, prepareEdit } from './recurring-edit-check';
+import { lockRuleCustomer } from './recurring-occurrence';
 import { RecurringMaterializerService } from './recurring-materializer.service';
 
 /**
@@ -37,10 +37,10 @@ export class RecurringEditorService {
   ) {}
 
   async update(club: Club, id: string, dto: UpdateRecurringBookingDto, now = new Date()) {
-    const today = this.availability.today(club, now);
-    const tz = club.timezone;
-    let rescheduled = false;
+    let movesDates = false;
     let cancelledCount = 0;
+    // Si el cambio empieza más adelante, el turno fijo se parte: este sigue hasta entonces y `savedId` es el nuevo.
+    let savedId = id;
     try {
       await this.ds.transaction(async (em) => {
         // El cliente primero, como la reserva web y la aprobación de pedidos (cliente → … → cancha): con el orden
@@ -55,42 +55,61 @@ export class RecurringEditorService {
                 em,
               )
             : null;
-        // Lock de la regla: el job la lee con lock compartido antes de agendar cada fecha y, si cambió, deja de agendar.
-        const current = await em.findOne(RecurringBooking, {
-          where: { id, clubId: club.id },
-          lock: { mode: 'pessimistic_write' },
-        });
-        if (!current) throw ruleNotFound();
-        if (!current.active || (current.endsOn !== null && current.endsOn < today)) throw notActive();
-
-        const schedule = nextSchedule(current, dto);
-        rescheduled = scheduleChanged(current, schedule);
-        const rule: RecurringRule = { ...schedule, startsOn: current.startsOn, endsOn: current.endsOn };
-        if (rescheduled) await this.assertCanMove(em, club, id, schedule, rule, today, now);
+        if (!newCustomer) await lockRuleCustomer(em, club.id, id);
+        const edit = await prepareEdit(em, club, id, dto, now, true);
+        const { current, schedule, rule, closeOn } = edit;
+        movesDates = edit.movesDates;
+        if (movesDates) {
+          // Lock de la cancha nueva, como el alta: dos cambios a la vez no pasan los dos el chequeo de choques.
+          await em.findOne(Court, {
+            where: { id: schedule.courtId, clubId: club.id },
+            lock: { mode: 'pessimistic_write' },
+          });
+          await assertCanMove(em, club, id, edit, now);
+        }
 
         const customerId = newCustomer?.id ?? current.customerId;
         const price = dto.price !== undefined ? dto.price : current.price;
         const label = dto.label !== undefined ? dto.label : current.label;
-        await em.update(RecurringBooking, { id }, { ...schedule, customerId, price, label });
+        const saved = { ...rule, courtId: schedule.courtId, customerId, price, label };
+        if (closeOn) {
+          savedId = randomUUID();
+          await em.update(RecurringBooking, { id }, { endsOn: closeOn });
+          await em.insert(RecurringBooking, { ...saved, id: savedId, clubId: club.id });
+        } else {
+          await em.update(RecurringBooking, { id }, saved);
+        }
 
-        // Fechas futuras ya guardadas: agendadas, salteadas o fechas de un pedido web que se hizo fijo.
-        const rows = await em.find(Booking, { where: { recurringBookingId: id, startsAt: MoreThan(now) } });
-        const plan = rescheduled
+        // Con "desde cuándo" más adelante, las fechas anteriores (aunque estén movidas) quedan como están.
+        const startsLater = !!dto.fromDate && dto.fromDate > this.availability.today(club, now);
+        // Fechas futuras ya guardadas: agendadas, movidas, salteadas o de un pedido web que se hizo fijo.
+        const rows = await em.find(Booking, {
+          where: {
+            recurringBookingId: id,
+            startsAt: MoreThan(now),
+            // Una que ya empezaron a jugar (marcaron "Empezó" antes de hora) no se toca.
+            startedAt: IsNull(),
+            ...(startsLater && { occurrenceDate: MoreThanOrEqual(dto.fromDate!) }),
+          },
+        });
+        const plan = movesDates
           ? planReschedule(
               rows.map((row) => Object.assign(row, { skipped: !ACTIVE_STATUSES.includes(row.status) })),
               rule,
-              tz,
+              club.timezone,
             )
-          : { keep: rows.map((row) => ({ row, startsAt: row.startsAt, endsAt: row.endsAt })), drop: [] };
+          : { keep: rows.map((row) => ({ row, startsAt: row.startsAt, endsAt: row.endsAt })), drop: [], moved: [] };
         for (const row of plan.drop) {
           if (ACTIVE_STATUSES.includes(row.status)) cancelledCount++;
-          // Deja de ser fecha del turno fijo: así el horario nuevo puede usar esa misma hora sin chocar con el índice
-          // único (turno fijo, inicio), y una salteada del horario viejo no saltea nada del nuevo.
+          // Deja de ser fecha del turno fijo: así el horario nuevo puede agendar ese mismo día sin chocar con el índice
+          // único (turno fijo, fecha), y una salteada del horario viejo no saltea nada del nuevo.
           await em.update(
             Booking,
             { id: row.id },
             {
               recurringBookingId: null,
+              occurrenceDate: null,
+              occurrenceMoved: false,
               ...(ACTIVE_STATUSES.includes(row.status) && {
                 status: 'cancelled' as const,
                 cancelledAt: now,
@@ -99,31 +118,61 @@ export class RecurringEditorService {
             },
           );
         }
-        const repriced = rescheduled || dto.price !== undefined;
         for (const { row, startsAt, endsAt } of plan.keep) {
           // Las salteadas siguen salteadas (se mudan al horario nuevo de ese día, para que el job no las agende).
           const active = ACTIVE_STATUSES.includes(row.status);
+          const courtId = movesDates ? schedule.courtId : row.courtId;
+          // El precio de una fecha queda congelado: cambia si se mandó uno nuevo o si la fecha se movió (otra hora,
+          // otro largo u otra cancha). Sacar o sumar semanas no toca las fechas que se conservan.
+          const moved =
+            movesDates &&
+            (row.courtId !== courtId ||
+              row.startsAt.getTime() !== startsAt.getTime() ||
+              row.endsAt.getTime() !== endsAt.getTime());
+          const repriced = dto.price !== undefined || moved;
           await em.update(
             Booking,
             { id: row.id },
             {
-              courtId: schedule.courtId,
+              recurringBookingId: savedId,
+              courtId,
               startsAt,
               endsAt,
+              ...(movesDates && { occurrenceMoved: false }),
               ...(active && { customerId }),
               ...(active &&
                 repriced && {
                   // Sin franja en ese horario (se achicó después del alta): conserva el precio que tenía.
-                  price: price ?? (await this.availability.priceAt(club, schedule.courtId, startsAt)) ?? row.price,
+                  price: price ?? (await this.availability.priceAt(club, courtId, startsAt)) ?? row.price,
                 }),
             },
           );
         }
+        // Las que el encargado movió a mano quedan a la hora que acordó: solo cambian de cliente o de precio.
+        for (const row of plan.moved) {
+          await em.update(
+            Booking,
+            { id: row.id },
+            {
+              recurringBookingId: savedId,
+              customerId,
+              ...(dto.price !== undefined && {
+                price: dto.price ?? (await this.availability.priceAt(club, row.courtId, row.startsAt)) ?? row.price,
+              }),
+            },
+          );
+        }
         // Los avisos de choque eran del horario viejo.
-        if (rescheduled) {
+        if (movesDates) {
           await em.update(
             RecurringConflict,
-            { recurringBookingId: id, resolved: false, startsAt: MoreThan(now) },
+            {
+              recurringBookingId: id,
+              resolved: false,
+              startsAt: closeOn
+                ? MoreThanOrEqual(localToInstant(addLocalDays(closeOn, 1), 0, club.timezone))
+                : MoreThan(now),
+            },
             { resolved: true },
           );
         }
@@ -134,33 +183,8 @@ export class RecurringEditorService {
       throw e;
     }
 
-    if (rescheduled) await this.materialize(id, now);
-    return { recurringBooking: await this.recurring.one(club, id, now), cancelledCount };
-  }
-
-  /** El horario nuevo tiene que poder agendarse entero, con las mismas reglas que el alta. */
-  private async assertCanMove(
-    em: EntityManager,
-    club: Club,
-    id: string,
-    schedule: Schedule,
-    rule: RecurringRule,
-    today: string,
-    now: Date,
-  ) {
-    // Lock de la cancha nueva, como el alta: dos cambios a la vez no pasan los dos el chequeo de choques.
-    await em.findOne(Court, { where: { id: schedule.courtId, clubId: club.id }, lock: { mode: 'pessimistic_write' } });
-    const court = await em.findOne(Court, {
-      where: { id: schedule.courtId, clubId: club.id },
-      relations: { priceRules: true },
-    });
-    if (!court) throw notFound('No encontramos esa cancha.');
-    if (!court.active) throw courtInactive();
-    if (schedule.durationMinutes % 15 !== 0) throw badDuration();
-    assertHasDates(rule, rule.startsOn > today ? rule.startsOn : today, club.timezone, now);
-    assertFitsSchedule(court.priceRules, rule);
-    const clashes = await findClashes(em, court.id, rule, club.timezone, today, now, { ignoreRecurringId: id });
-    if (clashes.length > 0) throw clashError(clashes, club.timezone);
+    if (movesDates) await this.materialize(savedId, now);
+    return { recurringBooking: await this.recurring.one(club, savedId, now), cancelledCount };
   }
 
   /** Agenda en el momento las fechas del horario nuevo (las que se conservaron ya están y no se duplican). */

@@ -33,6 +33,11 @@ export function addLocalDays(date: string, days: number): string {
   return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
 }
 
+/** Días de `from` a `to` (fechas locales YYYY-MM-DD). */
+export function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+}
+
 /**
  * Minutos después de la medianoche hasta los que llega la jornada de un día (franjas que cruzan las 00:00).
  * Ej.: franja 18:00–01:00 → 60. Sin franjas nocturnas → 0.

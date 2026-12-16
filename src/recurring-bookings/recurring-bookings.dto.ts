@@ -1,9 +1,24 @@
-import { IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateIf } from 'class-validator';
+import {
+  ArrayMaxSize,
+  ArrayNotEmpty,
+  IsArray,
+  IsInt,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Length,
+  Matches,
+  Max,
+  MaxLength,
+  Min,
+  ValidateIf,
+} from 'class-validator';
 import { Trim, TrimToNull, TrimToUndefined } from '@/common/transforms';
 import { PERSON_NAME, PERSON_NAME_MESSAGE } from '../common/person-name';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const DATE_MESSAGE = 'La fecha tiene que tener el formato AAAA-MM-DD.';
+const WEEKS_MESSAGE = 'Elegí al menos una semana del mes.';
 
 export class CreateRecurringBookingDto {
   /** Lo genera el cliente: si el alta se reintenta (doble toque, se cortó la red), no se duplica. */
@@ -30,6 +45,16 @@ export class CreateRecurringBookingDto {
   @Min(15, { message: 'La duración mínima es de 15 minutos.' })
   @Max(300, { message: 'La duración máxima es de 5 horas.' })
   durationMinutes?: number;
+
+  /** Qué vez de ese día en el mes le toca (1 a 5): [1, 2] = el 1º y el 2º lunes. Sin cargar: todas las semanas. */
+  @IsOptional()
+  @IsArray({ message: WEEKS_MESSAGE })
+  @ArrayNotEmpty({ message: WEEKS_MESSAGE })
+  @ArrayMaxSize(5, { message: WEEKS_MESSAGE })
+  @IsInt({ each: true, message: WEEKS_MESSAGE })
+  @Min(1, { each: true, message: WEEKS_MESSAGE })
+  @Max(5, { each: true, message: WEEKS_MESSAGE })
+  weeksOfMonth?: number[];
 
   @IsString()
   @Trim()
@@ -71,6 +96,25 @@ export class SkipDateDto {
   date!: string;
 }
 
+/** Cambia una sola fecha. Lo que no se manda queda como estaba. */
+export class MoveDateDto {
+  @IsOptional()
+  @IsUUID('4', { message: 'Cancha inválida.' })
+  courtId?: string;
+
+  @IsOptional()
+  @IsInt({ message: 'Elegí la hora.' })
+  @Min(0, { message: 'Elegí la hora.' })
+  @Max(1439, { message: 'Elegí la hora.' })
+  startMinute?: number;
+
+  @IsOptional()
+  @IsInt({ message: 'La duración tiene que ser un número entero de minutos.' })
+  @Min(15, { message: 'La duración mínima es de 15 minutos.' })
+  @Max(300, { message: 'La duración máxima es de 5 horas.' })
+  durationMinutes?: number;
+}
+
 /** Mandado: se cambia. Sin mandar: queda como estaba. `null` solo vale donde se puede borrar (nombre y precio). */
 const sent = (key: keyof UpdateRecurringBookingDto) => (o: UpdateRecurringBookingDto) => o[key] !== undefined;
 /** Cliente: nombre y teléfono van juntos (el cliente se identifica por teléfono). */
@@ -81,6 +125,11 @@ const customerSent = (o: UpdateRecurringBookingDto) => o.customerName !== undefi
  * el cliente, el nombre o el precio, se actualizan sin cancelarlas.
  */
 export class UpdateRecurringBookingDto {
+  /** Desde qué fecha local rige el cambio (las anteriores quedan como están). Sin mandar: desde ya. */
+  @IsOptional()
+  @Matches(DATE, { message: DATE_MESSAGE })
+  fromDate?: string;
+
   @ValidateIf(sent('courtId'))
   @IsUUID('4', { message: 'Cancha inválida.' })
   courtId?: string;
@@ -102,6 +151,16 @@ export class UpdateRecurringBookingDto {
   @Min(15, { message: 'La duración mínima es de 15 minutos.' })
   @Max(300, { message: 'La duración máxima es de 5 horas.' })
   durationMinutes?: number;
+
+  /** Qué vez de ese día en el mes le toca (1 a 5). Sin mandar: quedan las que tenía (`null` no vale). */
+  @ValidateIf(sent('weeksOfMonth'))
+  @IsArray({ message: WEEKS_MESSAGE })
+  @ArrayNotEmpty({ message: WEEKS_MESSAGE })
+  @ArrayMaxSize(5, { message: WEEKS_MESSAGE })
+  @IsInt({ each: true, message: WEEKS_MESSAGE })
+  @Min(1, { each: true, message: WEEKS_MESSAGE })
+  @Max(5, { each: true, message: WEEKS_MESSAGE })
+  weeksOfMonth?: number[];
 
   @ValidateIf(customerSent)
   @IsString({ message: 'Ingresá el nombre del cliente.' })
@@ -125,5 +184,6 @@ export class UpdateRecurringBookingDto {
   @IsOptional()
   @IsInt({ message: 'El precio tiene que ser un número entero.' })
   @Min(0, { message: 'El precio no puede ser negativo.' })
+  @Max(100_000_000, { message: 'El precio puede ser de hasta $100.000.000.' })
   price?: number | null;
 }

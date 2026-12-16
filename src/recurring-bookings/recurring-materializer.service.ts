@@ -23,6 +23,7 @@ const changed = (live: RecurringBooking, rule: RecurringBooking) =>
   live.dayOfWeek !== rule.dayOfWeek ||
   live.startMinute !== rule.startMinute ||
   live.durationMinutes !== rule.durationMinutes ||
+  live.weeksOfMonth.join() !== rule.weeksOfMonth.join() ||
   live.customerId !== rule.customerId ||
   live.price !== rule.price ||
   live.startsOn !== rule.startsOn ||
@@ -89,10 +90,10 @@ export class RecurringMaterializerService {
     const tz = rule.club.timezone;
     for (const occ of occurrencesBetween(rule, instantToLocalDate(now, tz), MATERIALIZE_DAYS, tz)) {
       if (occ.startsAt <= now) continue;
-      // Existe en cualquier estado (incluida cancelada = el club salteó esa fecha): no se vuelve a crear.
+      // Existe en cualquier estado (cancelada = el club salteó esa fecha) o a otra hora (la movió): no se vuelve a crear.
       const exists = await this.ds
         .getRepository(Booking)
-        .exists({ where: { recurringBookingId: rule.id, startsAt: occ.startsAt } });
+        .exists({ where: { recurringBookingId: rule.id, occurrenceDate: occ.date } });
       if (exists) {
         result.alreadyExisted++;
         continue;
@@ -112,6 +113,7 @@ export class RecurringMaterializerService {
             source: 'recurring',
             status: 'confirmed',
             recurringBookingId: rule.id,
+            occurrenceDate: occ.date,
           },
           rule.club.name,
           // Lock compartido de la regla: si el club la dio de baja o la editó mientras tanto (los dos toman el lock
