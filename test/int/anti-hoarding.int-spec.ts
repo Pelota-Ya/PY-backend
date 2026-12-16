@@ -242,7 +242,7 @@ describe('Freno al acaparamiento (Postgres)', () => {
       );
       expect(publicBookingView(booking).customerName).toBe('Impostor');
       expect(booking.customer?.name).toBe('Juan Real');
-      expect(panelBookingView(booking).nameMismatch).toBe(true);
+      expect(panelBookingView(booking, new Map(), new Map()).nameMismatch).toBe(true);
     });
   });
 
@@ -349,17 +349,6 @@ describe('Freno al acaparamiento (Postgres)', () => {
       await expect(book(newPhone(), startsAt)).resolves.toBeDefined();
     });
 
-    it('el aviso cuenta las pendientes y dice cuándo es la más próxima', async () => {
-      await book(newPhone(), at('2026-12-10', 20));
-      const pending = await ds.getRepository(Booking).find({
-        where: { clubId: club.id, status: 'pending_approval' },
-        order: { startsAt: 'ASC' },
-      });
-      const alerts = await burst.alerts(club, now);
-      expect(alerts.pendingApprovals).toBe(pending.length);
-      expect(alerts.nextPendingAt?.toISOString()).toBe(pending[0].startsAt.toISOString());
-    });
-
     it('un turno que empieza en menos de 2 h no queda pendiente (se confirma)', async () => {
       // "Ahora" = 30/11 10:00; el turno de las 11:00 está dentro del plazo de aprobación.
       const { booking } = await book(newPhone(), at('2026-11-30', 11));
@@ -453,6 +442,23 @@ describe('Freno al acaparamiento (Postgres)', () => {
       await burst.acknowledge(club, new Date());
       await reloadClub();
       expect((await burst.alerts(club, new Date())).burst).toBeNull();
+    });
+
+    it('"desde las…" es la hora de la primera reserva que cuenta, no el inicio de la ventana', async () => {
+      // "Está todo bien" recién apretado (las reservas de los tests anteriores no cuentan) y reservas un rato después.
+      const ackAt = new Date();
+      await ds
+        .getRepository(Club)
+        .update({ id: club.id }, { burstThreshold: 2, burstWindowMinutes: 240, burstAckAt: ackAt });
+      await reloadClub();
+
+      await new Promise((r) => setTimeout(r, 50));
+      for (const h of [21, 22]) await book(newPhone(), at('2026-12-07', h));
+      const alert = (await burst.alerts(club, new Date())).burst;
+
+      expect(alert?.count).toBe(2);
+      expect(alert?.since.getTime()).toBeGreaterThan(ackAt.getTime());
+      expect(alert?.since.toISOString()).toBe(alert?.bookings[0].createdAt.toISOString());
     });
   });
 });

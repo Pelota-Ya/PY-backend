@@ -3,7 +3,8 @@ import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
 import { CreateManualBookingDto } from '../panel/panel.dto';
 import { CreatePublicBookingDto } from '../public/public.dto';
-import { PERSON_NAME } from './person-name';
+import { CreateRecurringBookingDto, UpdateRecurringBookingDto } from '../recurring-bookings/recurring-bookings.dto';
+import { PERSON_NAME, PERSON_NAME_MAX, PERSON_NAME_TOO_LONG } from './person-name';
 
 describe('PERSON_NAME', () => {
   it.each(['Martín Gómez', 'María José', "O'Brien", 'J. Pérez', 'Ana-Laura', 'Ñandú', 'Zoë'])('acepta %s', (n) =>
@@ -40,5 +41,23 @@ describe('DTOs con nombre de persona y precio', () => {
     expect(errors(CreateManualBookingDto, { ...manual, price: 100_000_001 })).toContain('price');
     expect(errors(CreateManualBookingDto, { ...manual, price: 38_000 })).not.toContain('price');
     expect(errors(CreateManualBookingDto, { ...manual, customerName: 'Cliente #1' })).toContain('customerName');
+  });
+
+  // Mensajes del nombre del cliente: uno demasiado largo no dice "Ingresá el nombre", que confunde.
+  const nameMessages = (cls: new () => object, body: object) =>
+    validateSync(plainToInstance(cls, body))
+      .filter((e) => e.property === 'customerName')
+      .flatMap((e) => Object.values(e.constraints ?? {}));
+  const long = 'a'.repeat(PERSON_NAME_MAX + 1);
+  const recurring = { customerName: 'Juan Pérez', customerPhone: '11 2345-6789' };
+
+  it.each([
+    ['turno manual', CreateManualBookingDto, manual],
+    ['alta de turno fijo', CreateRecurringBookingDto, recurring],
+    ['edición de turno fijo', UpdateRecurringBookingDto, recurring],
+  ] as const)('%s: un nombre largo dice el tope, uno corto pide el nombre', (_, cls, body) => {
+    expect(nameMessages(cls, { ...body, customerName: long })).toEqual([PERSON_NAME_TOO_LONG]);
+    expect(nameMessages(cls, { ...body, customerName: 'a'.repeat(PERSON_NAME_MAX) })).toEqual([]);
+    expect(nameMessages(cls, { ...body, customerName: 'J' })).toEqual(['Ingresá el nombre del cliente.']);
   });
 });

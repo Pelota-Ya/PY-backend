@@ -3,14 +3,19 @@
  * reglas que un turno cargado a mano. Contra Postgres real: la constraint es la que frena los solapamientos.
  */
 import 'dotenv/config';
-import type { INestApplication } from '@nestjs/common';
+import { type INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { DataSource } from 'typeorm';
+import * as bcrypt from 'bcryptjs';
+import cookieParser from 'cookie-parser';
+import request from 'supertest';
+import { DataSource, Like } from 'typeorm';
 import { AppModule } from '@/app.module';
 import { localToInstant } from '@/availability/core/local-time';
 import { Booking } from '@/bookings/booking.entity';
 import { BookingMoverService } from '@/bookings/booking-mover.service';
 import { Club } from '@/clubs/club.entity';
+import { ClubMember } from '@/clubs/club-member.entity';
+import { ApiExceptionFilter } from '@/common/api-exception.filter';
 import { Court } from '@/courts/court.entity';
 import { PriceRule } from '@/courts/price-rule.entity';
 import { Customer } from '@/customers/customer.entity';
@@ -21,6 +26,9 @@ import { User } from '@/users/user.entity';
 const TZ = 'America/Argentina/Buenos_Aires';
 const SLUGS = ['test-int-booking-move', 'test-int-booking-move-otro'];
 const EMAIL = 'lucia@test-int-booking-move.test';
+// Encargados con clave, para los pedidos HTTP a la ruta.
+const HTTP_DOMAIN = '@http.test-int-booking-move.test';
+const PASSWORD = 'una-clave-de-prueba';
 
 describe('Cambiar un turno desde el panel', () => {
   let app: INestApplication;
@@ -33,6 +41,7 @@ describe('Cambiar un turno desde el panel', () => {
   let closed: Court;
   let customer: Customer;
   let staff: User;
+  const cookies: Record<string, string> = {};
   // "Ahora" fijo: lunes 30/11/2026 20:00. C1 abre de 9 a 23: $30.000 hasta las 18 y $40.000 después.
   const now = new Date('2026-11-30T20:00:00-03:00');
   const at = (date: string, hour: number) => localToInstant(date, hour * 60, TZ);
@@ -67,6 +76,9 @@ describe('Cambiar un turno desde el panel', () => {
   beforeAll(async () => {
     const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = mod.createNestApplication();
+    app.use(cookieParser());
+    app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
+    app.useGlobalFilters(new ApiExceptionFilter());
     await app.init();
     ds = app.get(DataSource);
     mover = app.get(BookingMoverService);
@@ -98,6 +110,20 @@ describe('Cambiar un turno desde el panel', () => {
       .save({ clubId: club.id, name: 'Juan Mover', phoneE164: '+5491164000123' });
     await ds.getRepository(User).delete({ email: EMAIL });
     staff = await ds.getRepository(User).save({ email: EMAIL, name: 'Lucía', passwordHash: null });
+
+    await ds.getRepository(User).delete({ email: Like(`%${HTTP_DOMAIN}`) });
+    const passwordHash = await bcrypt.hash(PASSWORD, 4);
+    for (const [who, c, role] of [
+      ['staff', club, 'staff'],
+      ['otro-owner', other, 'owner'],
+    ] as const) {
+      const user = await ds.getRepository(User).save({ email: `${who}${HTTP_DOMAIN}`, name: who, passwordHash });
+      await ds.getRepository(ClubMember).save({ clubId: c.id, userId: user.id, role });
+      const r = await request(app.getHttpServer())
+        .post('/auth/login')
+        .send({ email: `${who}${HTTP_DOMAIN}`, password: PASSWORD });
+      cookies[who] = (r.headers['set-cookie']?.[0] ?? '').split(';')[0];
+    }
   });
 
   afterEach(async () => {
@@ -108,6 +134,7 @@ describe('Cambiar un turno desde el panel', () => {
   afterAll(async () => {
     for (const slug of SLUGS) await ds.getRepository(Club).delete({ slug });
     await ds.getRepository(User).delete({ email: EMAIL });
+    await ds.getRepository(User).delete({ email: Like(`%${HTTP_DOMAIN}`) });
     await app.close();
   });
 
@@ -256,5 +283,87 @@ describe('Cambiar un turno desde el panel', () => {
   it('duración que no es múltiplo de 15, no', async () => {
     const b = await booking();
     await rejects(move(b, c1.id, THU, 20, 50), 'BAD_RANGE', 400);
+  });
+
+  describe('por HTTP (POST /clubs/:clubId/bookings/:bookingId/move)', () => {
+    const post = (who: string, clubId: string, bookingId: string, body: object) =>
+      request(app.getHttpServer())
+        .post(`/clubs/${clubId}/bookings/${bookingId}/move`)
+        .set('Cookie', cookies[who])
+        .send(body);
+    // La ruta usa la hora real: un horario de dentro de una semana, para no cortar antes con "Esa hora ya pasó".
+    const nextWeek = new Date(Date.now() + 7 * 24 * 3_600_000);
+    nextWeek.setUTCMinutes(0, 0, 0);
+    const body = (over: object = {}) => ({
+      courtId: c2.id,
+      startsAt: nextWeek.toISOString(),
+      endsAt: new Date(nextWeek.getTime() + 3_600_000).toISOString(),
+      ...over,
+    });
+    const unchanged = async (b: Booking) => {
+      const now = await ds.getRepository(Booking).findOneByOrFail({ id: b.id });
+      expect(now.courtId).toBe(b.courtId);
+      expect(now.startsAt.toISOString()).toBe(b.startsAt.toISOString());
+    };
+
+    it('un horario sin zona horaria responde 400 y no toca el turno', async () => {
+      const b = await booking();
+      const r = await post('staff', club.id, b.id, body({ startsAt: nextWeek.toISOString().replace('.000Z', '') }));
+      expect(r.status).toBe(400);
+      expect(r.body.message).toContain('El horario tiene que incluir la zona horaria.');
+      await unchanged(b);
+    });
+
+    it('una cancha que no es un UUID responde 400 y no toca el turno', async () => {
+      const b = await booking();
+      const r = await post('staff', club.id, b.id, body({ courtId: 'cancha-1' }));
+      expect(r.status).toBe(400);
+      expect(r.body.message).toContain('Cancha inválida.');
+      await unchanged(b);
+    });
+
+    it('el encargado de otro club recibe 404, por la URL del club ajeno o por la de su club', async () => {
+      const b = await booking();
+      expect((await post('otro-owner', club.id, b.id, body())).status).toBe(404);
+      const r = await post('otro-owner', other.id, b.id, body());
+      expect(r.status).toBe(404);
+      expect(r.body.code).toBe('NOT_FOUND');
+      await unchanged(b);
+    });
+
+    // Dentro de una semana al mediodía: siempre futuro y con las canchas abiertas.
+    const day = nextWeek.toISOString().slice(0, 10);
+
+    it('después de cambiarlo, la agenda dice quién fue y cuándo', async () => {
+      const b = await booking({ startsAt: at(day, 20), endsAt: at(day, 21) });
+      const agenda = async () => {
+        const r = await request(app.getHttpServer())
+          .get(`/clubs/${club.id}/agenda`)
+          .query({ date: day })
+          .set('Cookie', cookies.staff);
+        expect(r.status).toBe(200);
+        return r.body.bookings.find((x: { id: string }) => x.id === b.id);
+      };
+      expect((await agenda()).lastMove).toBeNull();
+      const moved = await post('staff', club.id, b.id, body({ startsAt: at(day, 12), endsAt: at(day, 13) }));
+      expect(moved.status).toBeLessThan(300);
+      const { movedAt } = await ds.getRepository(Booking).findOneByOrFail({ id: b.id });
+      expect((await agenda()).lastMove).toEqual({ at: movedAt!.toISOString(), byName: 'staff' });
+    });
+
+    it('la alerta de reservas de números nuevos también trae el nombre de quien la cambió', async () => {
+      for (const hour of [12, 13, 14, 15, 16, 17].slice(0, club.burstThreshold)) {
+        await booking({
+          startsAt: at(day, hour),
+          endsAt: at(day, hour + 1),
+          customerTier: 'new',
+          movedAt: new Date(),
+          movedByUserId: staff.id,
+        });
+      }
+      const r = await request(app.getHttpServer()).get(`/clubs/${club.id}/alerts`).set('Cookie', cookies.staff);
+      expect(r.status).toBe(200);
+      expect(r.body.burst.bookings[0].lastMove.byName).toBe('Lucía');
+    });
   });
 });

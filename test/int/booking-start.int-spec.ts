@@ -78,7 +78,7 @@ describe('Empezó: hora real de inicio (Postgres)', () => {
       endsAt: b.endsAt,
       startedAt: at('21:12'),
     });
-    expect(panelBookingView(saved).startedAt).toBe(at('21:12').toISOString());
+    expect(panelBookingView(saved, new Map(), new Map()).startedAt).toBe(at('21:12').toISOString());
   });
 
   it('si dos encargados marcan "Empezó", queda la hora del primero', async () => {
@@ -193,7 +193,7 @@ describe('Empezó: hora real de inicio (Postgres)', () => {
       endsAt: b.endsAt,
       status: 'confirmed',
     });
-    expect(panelBookingView(saved).endedAt).toBe(at('22:14').toISOString());
+    expect(panelBookingView(saved, new Map(), new Map()).endedAt).toBe(at('22:14').toISOString());
   });
 
   it('"Terminó" se deshace, y deshacer "Empezó" también lo borra', async () => {

@@ -12,8 +12,8 @@ import {
 } from '@nestjs/common';
 import { ClubAccessGuard } from '@/auth/club-access.guard';
 import { ClubRoles, CurrentMember, CurrentUser } from '@/auth/decorators';
-import { panelBookingView } from '@/bookings/booking.views';
 import { BurstAlertService } from '@/bookings/burst-alert.service';
+import { PanelBookingViewsService } from '@/bookings/panel-booking-views.service';
 import type { ClubMember } from '@/clubs/club-member.entity';
 import { ClubsService } from '@/clubs/clubs.service';
 import { ApiError } from '@/common/api-error';
@@ -32,22 +32,21 @@ export class WebSafetyController {
     private readonly clubs: ClubsService,
     private readonly burst: BurstAlertService,
     private readonly trust: CustomerTrustService,
+    private readonly bookingViews: PanelBookingViewsService,
   ) {}
 
   @Get('alerts')
   async alerts(@Param('clubId', ParseUUIDPipe) clubId: string) {
     const club = await this.clubs.getById(clubId);
-    const { burst, pendingApprovals, nextPendingAt } = await this.burst.alerts(club);
+    const { burst } = await this.burst.alerts(club);
     return {
       burst: burst
         ? {
             count: burst.count,
             since: burst.since.toISOString(),
-            bookings: burst.bookings.map((b) => panelBookingView(b)),
+            bookings: await this.bookingViews.of(club, burst.bookings),
           }
         : null,
-      pendingApprovals,
-      nextPendingAt: nextPendingAt?.toISOString() ?? null,
     };
   }
 
