@@ -16,6 +16,7 @@ import { BlockRangeService } from './bookings/block-range.service';
 import { BurstAlertService } from './bookings/burst-alert.service';
 import { PanelAgendaService } from './bookings/panel-agenda.service';
 import { PanelBookingViewsService } from './bookings/panel-booking-views.service';
+import { BookingMoverService } from './bookings/booking-mover.service';
 import { PanelBookingsService } from './bookings/panel-bookings.service';
 import { PublicBookingsService } from './bookings/public-bookings.service';
 import { ClubsService } from './clubs/clubs.service';
@@ -88,6 +89,7 @@ import { RecurringRequestsService } from './recurring-bookings/recurring-request
     ClubDirectoryService,
     PublicBookingsService,
     PanelBookingsService,
+    BookingMoverService,
     BlockRangeService,
     PanelAgendaService,
     ClubStatsService,
