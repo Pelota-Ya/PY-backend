@@ -6,15 +6,15 @@ import {
   IsOptional,
   IsString,
   IsUUID,
-  Length,
   Matches,
   Max,
   MaxLength,
+  MinLength,
   Min,
   ValidateIf,
 } from 'class-validator';
 import { Trim, TrimToNull, TrimToUndefined } from '@/common/transforms';
-import { PERSON_NAME, PERSON_NAME_MESSAGE } from '../common/person-name';
+import { PERSON_NAME, PERSON_NAME_MAX, PERSON_NAME_MESSAGE, PERSON_NAME_TOO_LONG } from '../common/person-name';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const DATE_MESSAGE = 'La fecha tiene que tener el formato AAAA-MM-DD.';
@@ -58,7 +58,8 @@ export class CreateRecurringBookingDto {
 
   @IsString()
   @Trim()
-  @Length(2, 60, { message: 'Ingresá el nombre del cliente.' })
+  @MinLength(2, { message: 'Ingresá el nombre del cliente.' })
+  @MaxLength(PERSON_NAME_MAX, { message: PERSON_NAME_TOO_LONG })
   @Matches(PERSON_NAME, { message: PERSON_NAME_MESSAGE })
   customerName!: string;
 
@@ -165,7 +166,8 @@ export class UpdateRecurringBookingDto {
   @ValidateIf(customerSent)
   @IsString({ message: 'Ingresá el nombre del cliente.' })
   @Trim()
-  @Length(2, 60, { message: 'Ingresá el nombre del cliente.' })
+  @MinLength(2, { message: 'Ingresá el nombre del cliente.' })
+  @MaxLength(PERSON_NAME_MAX, { message: PERSON_NAME_TOO_LONG })
   customerName?: string;
 
   @ValidateIf(customerSent)
