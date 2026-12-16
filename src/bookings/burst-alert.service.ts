@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, MoreThan, MoreThanOrEqual, Repository } from 'typeorm';
+import { In, MoreThan, Repository } from 'typeorm';
 import { Club } from '@/clubs/club.entity';
 import { ACTIVE_STATUSES, Booking } from './booking.entity';
 
@@ -28,33 +28,24 @@ export class BurstAlertService {
     const windowStart = new Date(now.getTime() - club.burstWindowMinutes * 60_000);
     const since = club.burstAckAt && club.burstAckAt > windowStart ? club.burstAckAt : windowStart;
 
-    const [recent, [nextPending, pendingApprovals]] = await Promise.all([
-      this.bookings.find({
-        where: {
-          clubId: club.id,
-          source: 'web',
-          customerTier: 'new',
-          status: In(ACTIVE_STATUSES),
-          createdAt: MoreThan(since),
-        },
-        relations: { customer: true },
-        order: { createdAt: 'ASC' },
-      }),
-      // La más próxima va en el aviso: el encargado va directo al día en que tiene que aprobar.
-      this.bookings.findAndCount({
-        where: { clubId: club.id, status: 'pending_approval', startsAt: MoreThanOrEqual(now) },
-        select: { id: true, startsAt: true },
-        order: { startsAt: 'ASC' },
-        take: 1,
-      }),
-    ]);
+    const recent = await this.bookings.find({
+      where: {
+        clubId: club.id,
+        source: 'web',
+        customerTier: 'new',
+        status: In(ACTIVE_STATUSES),
+        createdAt: MoreThan(since),
+      },
+      relations: { customer: true },
+      order: { createdAt: 'ASC' },
+    });
 
     // El aviso dice "desde las HH:MM": la hora de la primera reserva que cuenta, no el inicio de la ventana.
     const burst: BurstAlert | null =
       recent.length >= club.burstThreshold
         ? { count: recent.length, since: recent[0].createdAt, bookings: recent }
         : null;
-    return { burst, pendingApprovals, nextPendingAt: nextPending[0]?.startsAt ?? null };
+    return { burst };
   }
 
   /** "Está todo bien": las reservas hasta ahora dejan de contar para la alerta. */
