@@ -116,7 +116,7 @@ Para todas estas rutas el usuario tiene que ser miembro del club. Si no lo es, l
 - `customerTier`: nivel del cliente **cuando reservó** (solo reservas web). Lo usa la marca "Nuevo".
 - `submittedName`: nombre que escribió quien reservó por la web. `nameMismatch: true` si no coincide con el que el club tiene para ese teléfono (posible reserva con el número de otro: ojo antes de marcar "no vino").
 - Un turno web jugado cuenta para pasar a "conocido" recién 7 días después (plazo para marcar "no vino"); los que carga el club cuentan en el momento.
-- `customer.tier` y `customer.strikes`: nivel y "no vino" vigentes **hoy**. Vienen en la agenda y en las respuestas de las acciones; en `alerts.burst.bookings` vienen en `null`.
+- `customer.tier` y `customer.strikes`: nivel y "no vino" vigentes **hoy**. Vienen en la agenda, en las respuestas de las acciones y en `alerts.burst.bookings`.
 - Los turnos `confirmed` pasan solos a `completed` cuando terminan (job cada 15 min). Las `pending_approval` que el club no aprobó se cancelan solas 2 h antes del turno.
 
 `RecurringBookingView = { id, courtId, courtName, dayOfWeek, startMinute, durationMinutes, weeksOfMonth (ordenadas; `[1,2,3,4,5]` = todas las semanas), label, price, startsOn, endsOn, active, customer: { id, name, phone }, upcoming[{ date (YYYY-MM-DD: la que se manda a skip, unskip y move), startsAt, endsAt, courtId, status: 'booked'|'skipped'|'conflict', bookingId, conflictId, moved }] }`. `upcoming`: fechas futuras ya agendadas (`booked`), salteadas por el club (`skipped`) o sin agendar porque chocaban (`conflict`, con su `conflictId` para resolverlo).

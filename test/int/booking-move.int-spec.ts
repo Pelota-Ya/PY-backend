@@ -330,5 +330,40 @@ describe('Cambiar un turno desde el panel', () => {
       expect(r.body.code).toBe('NOT_FOUND');
       await unchanged(b);
     });
+
+    // Dentro de una semana al mediodía: siempre futuro y con las canchas abiertas.
+    const day = nextWeek.toISOString().slice(0, 10);
+
+    it('después de cambiarlo, la agenda dice quién fue y cuándo', async () => {
+      const b = await booking({ startsAt: at(day, 20), endsAt: at(day, 21) });
+      const agenda = async () => {
+        const r = await request(app.getHttpServer())
+          .get(`/clubs/${club.id}/agenda`)
+          .query({ date: day })
+          .set('Cookie', cookies.staff);
+        expect(r.status).toBe(200);
+        return r.body.bookings.find((x: { id: string }) => x.id === b.id);
+      };
+      expect((await agenda()).lastMove).toBeNull();
+      const moved = await post('staff', club.id, b.id, body({ startsAt: at(day, 12), endsAt: at(day, 13) }));
+      expect(moved.status).toBeLessThan(300);
+      const { movedAt } = await ds.getRepository(Booking).findOneByOrFail({ id: b.id });
+      expect((await agenda()).lastMove).toEqual({ at: movedAt!.toISOString(), byName: 'staff' });
+    });
+
+    it('la alerta de reservas de números nuevos también trae el nombre de quien la cambió', async () => {
+      for (const hour of [12, 13, 14, 15, 16, 17].slice(0, club.burstThreshold)) {
+        await booking({
+          startsAt: at(day, hour),
+          endsAt: at(day, hour + 1),
+          customerTier: 'new',
+          movedAt: new Date(),
+          movedByUserId: staff.id,
+        });
+      }
+      const r = await request(app.getHttpServer()).get(`/clubs/${club.id}/alerts`).set('Cookie', cookies.staff);
+      expect(r.status).toBe(200);
+      expect(r.body.burst.bookings[0].lastMove.byName).toBe('Lucía');
+    });
   });
 });
