@@ -179,6 +179,35 @@ describe('Campana de notificaciones', () => {
     expect(items[0].key).toBe(`${pending.id}:created`);
   });
 
+  it('lo que hay que resolver sigue hasta que se resuelve: sin los 7 días y sin quitar ni eliminar', async () => {
+    const pending = await book(ago(24 * 9), { status: 'pending_approval' });
+    const rule = await ds.getRepository(RecurringBooking).save({
+      clubId: club.id,
+      courtId: court.id,
+      customerId: customer.id,
+      dayOfWeek: 2,
+      startMinute: 1260,
+      durationMinutes: 60,
+      startsOn: '2026-01-01',
+    } as RecurringBooking);
+    const conflict = await ds
+      .getRepository(RecurringConflict)
+      .save({ clubId: club.id, recurringBookingId: rule.id, startsAt: new Date(Date.now() + 21 * 24 * HOUR) });
+    await ds.query(`UPDATE recurring_conflicts SET created_at = $2 WHERE id = $1`, [conflict.id, ago(24 * 10)]);
+    const news = await book(ago(1));
+    const keys = async () => (await bell()).items.map((i: { key: string }) => i.key);
+    const toSolve = [`${pending.id}:created`, `${conflict.id}:conflict`];
+    expect(await keys()).toEqual([...toSolve, `${news.id}:created`]);
+
+    for (const key of toSolve) await post('dismiss', { key }).expect(204);
+    await post('clear', { until: new Date().toISOString() }).expect(204);
+    expect(await keys()).toEqual(toSolve);
+
+    await ds.getRepository(Booking).update({ id: pending.id }, { status: 'confirmed' });
+    await ds.getRepository(RecurringConflict).update({ id: conflict.id }, { resolved: true });
+    expect(await keys()).toEqual([]);
+  });
+
   it('al verlas dejan de contar (aunque Postgres guarde microsegundos), quedan en la lista y no afectan a otra persona', async () => {
     const b = await book(ago(1));
     await ds.query(
