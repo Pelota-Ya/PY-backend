@@ -32,4 +32,12 @@ export class ClubMember extends BaseEntity {
   /** Último uso del panel. Se actualiza como máximo cada 10 minutos (ClubAccessGuard). */
   @Column({ type: 'timestamptz', nullable: true })
   lastActiveAt!: Date | null;
+
+  /** Campana: lo posterior a esta fecha cuenta como nuevo para esta persona. */
+  @Column({ type: 'timestamptz', default: () => 'now()' })
+  notificationsSeenAt!: Date;
+
+  /** Campana: "Eliminar todas" oculta lo anterior a esta fecha. */
+  @Column({ type: 'timestamptz', nullable: true })
+  notificationsClearedAt!: Date | null;
 }
