@@ -82,6 +82,17 @@ export class Booking extends BaseEntity {
   @Column({ type: 'uuid', nullable: true })
   recurringBookingId!: string | null;
 
+  /**
+   * Qué fecha (local) del turno fijo es esta reserva. Junto con `recurringBookingId` la identifica aunque se mueva de
+   * hora o de cancha. null si no es de un turno fijo.
+   */
+  @Column({ type: 'date', nullable: true })
+  occurrenceDate!: string | null;
+
+  /** El encargado cambió solo esta fecha (hora, duración o cancha): editar el turno fijo no la toca. */
+  @Column({ default: false })
+  occurrenceMoved!: boolean;
+
   @Column({ type: 'timestamptz', nullable: true })
   cancelledAt!: Date | null;
 
@@ -90,6 +101,14 @@ export class Booking extends BaseEntity {
 
   @Column({ type: 'uuid', nullable: true })
   createdByUserId!: string | null;
+
+  /** Último cambio de día, hora o cancha desde el panel ("Cambiar día, hora o cancha" o "Cambiar solo esta fecha"). */
+  @Column({ type: 'timestamptz', nullable: true })
+  movedAt!: Date | null;
+
+  /** Quién hizo ese cambio. null si nunca se cambió o si se borró el usuario. */
+  @Column({ type: 'uuid', nullable: true })
+  movedByUserId!: string | null;
 
   /** Solo reservas web. Lo usan la marca "Nuevo" de la agenda y la alerta de ráfaga. */
   @Column({ type: 'varchar', nullable: true })

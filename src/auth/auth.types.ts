@@ -21,6 +21,10 @@ export interface SessionPayload {
   aud?: string;
   /** Versión de sesión (panel y admin): cambiar la contraseña o "Cerrar todas las sesiones" la sube y las viejas dejan de valer. */
   sv?: number;
+  /** Id de esta sesión: cerrar sesión la anula solo a ella (RevokedSession). */
+  jti?: string;
+  /** Vencimiento, en segundos. Lo pone el JWT. */
+  exp?: number;
 }
 
 export interface AuthedRequest extends Request {

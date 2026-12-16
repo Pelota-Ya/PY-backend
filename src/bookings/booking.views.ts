@@ -40,9 +40,9 @@ export function publicBookingView(b: Booking) {
 
 /**
  * Lo que ve el encargado en la agenda. `trust`: nivel ACTUAL de los clientes (faltazos, bloqueado…);
- * `customerTier` es la foto de cuando reservó (marca "Nuevo").
+ * `customerTier` es la foto de cuando reservó (marca "Nuevo"). `userNames`: nombre de los encargados que la cambiaron.
  */
-export function panelBookingView(b: Booking, trust?: Map<string, CustomerTrust>) {
+export function panelBookingView(b: Booking, trust?: Map<string, CustomerTrust>, userNames?: Map<string, string>) {
   const t = b.customerId ? trust?.get(b.customerId) : undefined;
   return {
     id: b.id,
@@ -58,6 +58,13 @@ export function panelBookingView(b: Booking, trust?: Map<string, CustomerTrust>)
     /** Bloqueo cargado con "Bloquear varios": se puede quitar con todo su grupo. */
     blockGroupId: b.blockGroupId,
     recurringBookingId: b.recurringBookingId,
+    /** Qué fecha del turno fijo es, y si el encargado la movió (null y false si no es de un turno fijo). */
+    occurrenceDate: b.occurrenceDate,
+    moved: b.recurringBookingId !== null && b.occurrenceMoved,
+    /** Último cambio de día, hora o cancha desde el panel: cuándo y quién (null si se borró el usuario). */
+    lastMove: b.movedAt
+      ? { at: b.movedAt.toISOString(), byName: (b.movedByUserId && userNames?.get(b.movedByUserId)) || null }
+      : null,
     customerTier: b.customerTier,
     approvedAt: b.approvedAt?.toISOString() ?? null,
     /** Hora real en que empezaron a jugar (null si el encargado no marcó "Empezó"). */

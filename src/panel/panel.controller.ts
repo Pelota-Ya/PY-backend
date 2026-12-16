@@ -1,12 +1,13 @@
 import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Post, UseGuards } from '@nestjs/common';
 import { ClubAccessGuard } from '@/auth/club-access.guard';
 import { CurrentUser } from '@/auth/decorators';
+import { BookingMoverService } from '@/bookings/booking-mover.service';
 import { BookingOutcomesService } from '@/bookings/booking-outcomes.service';
 import { PanelBookingViewsService } from '@/bookings/panel-booking-views.service';
 import { PanelBookingsService } from '@/bookings/panel-bookings.service';
 import { ClubsService, webBookingSettingsOf } from '@/clubs/clubs.service';
 import { User } from '@/users/user.entity';
-import { CreateManualBookingDto, StartBookingDto } from './panel.dto';
+import { CreateManualBookingDto, MoveBookingDto, StartBookingDto } from './panel.dto';
 
 /** Panel del club. Toda ruta pasa por ClubAccessGuard (miembro del club o 404) y filtra por clubId. */
 @UseGuards(ClubAccessGuard)
@@ -17,6 +18,7 @@ export class PanelController {
     private readonly bookings: PanelBookingsService,
     private readonly outcomes: BookingOutcomesService,
     private readonly bookingViews: PanelBookingViewsService,
+    private readonly mover: BookingMoverService,
   ) {}
 
   @Get()
@@ -55,6 +57,23 @@ export class PanelController {
   ) {
     const club = await this.clubs.getById(clubId);
     return (await this.bookingViews.of(club, [await this.bookings.cancel(club, bookingId)]))[0];
+  }
+
+  /** Cambia el día, la hora, la duración o la cancha de un turno sin cancelarlo (misma reserva, mismo código). */
+  @Post('bookings/:bookingId/move')
+  async moveBooking(
+    @Param('clubId', ParseUUIDPipe) clubId: string,
+    @Param('bookingId', ParseUUIDPipe) bookingId: string,
+    @CurrentUser() user: User,
+    @Body() dto: MoveBookingDto,
+  ) {
+    const club = await this.clubs.getById(clubId);
+    const b = await this.mover.move(club, user.id, bookingId, {
+      courtId: dto.courtId,
+      startsAt: new Date(dto.startsAt),
+      endsAt: new Date(dto.endsAt),
+    });
+    return (await this.bookingViews.of(club, [b]))[0];
   }
 
   /** El jugador no se presentó: strike para su número. */

@@ -71,6 +71,17 @@ export class CourtDeletionService {
            AND (status IN ('no_show', 'completed') OR (status = 'confirmed' AND ends_at <= $3))`,
         [courtId, clubId, now],
       );
+      // Fechas de turnos fijos de OTRA cancha que se habían pasado a esta: se cancelan como las demás, pero quedan
+      // salteadas en su turno fijo. Si se borraran, el job de la noche las volvería a agendar a su hora de siempre.
+      await em.query(
+        `UPDATE bookings b
+         SET court_id = r.court_id, status = 'cancelled', occurrence_moved = false,
+             cancelled_at = COALESCE(b.cancelled_at, $3), cancelled_by = COALESCE(b.cancelled_by, 'club')
+         FROM recurring_bookings r
+         WHERE r.id = b.recurring_booking_id AND r.court_id <> $1
+           AND b.court_id = $1 AND b.club_id = $2 AND b.starts_at > $3`,
+        [courtId, clubId, now],
+      );
       await em.delete(Court, { id: courtId, clubId });
       return summary;
     });

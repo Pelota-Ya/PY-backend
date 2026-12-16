@@ -118,7 +118,22 @@ export class BookingOutcomesService {
     if (at >= b.endsAt) throw invalidStart('Ese turno ya terminó.');
     if (b.endedAt && at > b.endedAt) throw invalidStart('No puede haber empezado después de que terminó.');
     const value = at > now ? now : at;
-    return this.transition(this.ds.manager, club, b.id, ['confirmed', 'completed'], { startedAt: value });
+    // Solo si sigue a la hora que se validó: si otro encargado lo cambió de horario mientras tanto, no se marca.
+    try {
+      return await this.transition(
+        this.ds.manager,
+        club,
+        b.id,
+        ['confirmed', 'completed'],
+        { startedAt: value },
+        { startsAt: b.startsAt },
+      );
+    } catch (e) {
+      const fresh = await this.ds.getRepository(Booking).findOneBy({ id: b.id });
+      if (fresh && fresh.startsAt.getTime() !== b.startsAt.getTime())
+        throw new ApiError(HttpStatus.CONFLICT, 'BOOKING_MOVED', 'Ese turno cambió de horario. Actualizá la agenda.');
+      throw e;
+    }
   }
 
   /** Deshace "Empezó" (se tocó por error): el turno vuelve a esperar y se puede marcar "no vino". */

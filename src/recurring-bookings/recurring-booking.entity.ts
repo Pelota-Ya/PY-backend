@@ -41,6 +41,10 @@ export class RecurringBooking extends BaseEntity {
   @Column({ type: 'smallint' })
   durationMinutes!: number;
 
+  /** Qué vez de ese día en el mes le toca (1 a 5), ordenadas. [1,2,3,4,5] = todas las semanas. */
+  @Column({ type: 'smallint', array: true, default: () => "'{1,2,3,4,5}'" })
+  weeksOfMonth!: number[];
+
   /** null = usa el precio de la franja de cada fecha. */
   @Column({ type: 'int', nullable: true })
   price!: number | null;

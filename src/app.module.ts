@@ -16,6 +16,7 @@ import { BlockRangeService } from './bookings/block-range.service';
 import { BurstAlertService } from './bookings/burst-alert.service';
 import { PanelAgendaService } from './bookings/panel-agenda.service';
 import { PanelBookingViewsService } from './bookings/panel-booking-views.service';
+import { BookingMoverService } from './bookings/booking-mover.service';
 import { PanelBookingsService } from './bookings/panel-bookings.service';
 import { PublicBookingsService } from './bookings/public-bookings.service';
 import { ClubsService } from './clubs/clubs.service';
@@ -29,18 +30,22 @@ import { CustomersService } from './customers/customers.service';
 import { HealthController } from './health.controller';
 import { CourtDeletionService } from './courts/court-deletion.service';
 import { CourtEditorService } from './courts/court-editor.service';
+import { NotificationsService } from './notifications/notifications.service';
 import { PanelController } from './panel/panel.controller';
 import { PanelAgendaController } from './panel/panel-agenda.controller';
 import { PanelBlocksController } from './panel/panel-blocks.controller';
 import { PanelStatsController } from './panel/panel-stats.controller';
 import { ClubStatsService } from './stats/club-stats.service';
 import { PanelCourtsController } from './panel/panel-courts.controller';
+import { PanelNotificationsController } from './panel/panel-notifications.controller';
 import { PanelRecurringController } from './panel/panel-recurring.controller';
 import { PanelRecurringRequestsController } from './panel/panel-recurring-requests.controller';
 import { WebSafetyController } from './panel/web-safety.controller';
 import { ClubDirectoryService } from './public/club-directory.service';
 import { PublicController } from './public/public.controller';
 import { RecurringBookingsService } from './recurring-bookings/recurring-bookings.service';
+import { RecurringPreviewService } from './recurring-bookings/recurring-preview.service';
+import { RecurringOccurrenceMoverService } from './recurring-bookings/recurring-occurrence-mover.service';
 import { RecurringDatesService } from './recurring-bookings/recurring-dates.service';
 import { RecurringEditorService } from './recurring-bookings/recurring-editor.service';
 import { RecurringMaterializerService } from './recurring-bookings/recurring-materializer.service';
@@ -72,6 +77,7 @@ import { RecurringRequestsService } from './recurring-bookings/recurring-request
     WebSafetyController,
     PanelMembersController,
     PanelCustomersController,
+    PanelNotificationsController,
   ],
   providers: [
     // Orden de guards globales: throttle → JwtAuthGuard (registrado en AuthModule).
@@ -86,6 +92,7 @@ import { RecurringRequestsService } from './recurring-bookings/recurring-request
     ClubDirectoryService,
     PublicBookingsService,
     PanelBookingsService,
+    BookingMoverService,
     BlockRangeService,
     PanelAgendaService,
     ClubStatsService,
@@ -94,12 +101,15 @@ import { RecurringRequestsService } from './recurring-bookings/recurring-request
     RecurringBookingsService,
     RecurringEditorService,
     RecurringDatesService,
+    RecurringOccurrenceMoverService,
+    RecurringPreviewService,
     RecurringRequestsService,
     BookingLifecycleService,
     BookingOutcomesService,
     BurstAlertService,
     ClubStaffService,
     CustomerDirectoryService,
+    NotificationsService,
   ],
 })
 export class AppModule {}

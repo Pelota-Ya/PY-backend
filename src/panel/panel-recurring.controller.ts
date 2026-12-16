@@ -3,12 +3,17 @@ import { ClubAccessGuard } from '@/auth/club-access.guard';
 import { ClubsService } from '@/clubs/clubs.service';
 import {
   CreateRecurringBookingDto,
+  MoveDateDto,
   SkipDateDto,
   UpdateRecurringBookingDto,
 } from '@/recurring-bookings/recurring-bookings.dto';
 import { RecurringBookingsService } from '@/recurring-bookings/recurring-bookings.service';
 import { RecurringDatesService } from '@/recurring-bookings/recurring-dates.service';
 import { RecurringEditorService } from '@/recurring-bookings/recurring-editor.service';
+import { RecurringOccurrenceMoverService } from '@/recurring-bookings/recurring-occurrence-mover.service';
+import { RecurringPreviewService } from '@/recurring-bookings/recurring-preview.service';
+import { CurrentUser } from '@/auth/decorators';
+import { User } from '@/users/user.entity';
 
 /** Turnos fijos del club. Los maneja cualquier encargado (dueño o staff): es operación diaria, como la agenda. */
 @UseGuards(ClubAccessGuard)
@@ -19,6 +24,8 @@ export class PanelRecurringController {
     private readonly recurring: RecurringBookingsService,
     private readonly editor: RecurringEditorService,
     private readonly dates: RecurringDatesService,
+    private readonly mover: RecurringOccurrenceMoverService,
+    private readonly previews: RecurringPreviewService,
   ) {}
 
   @Get('recurring-bookings')
@@ -35,9 +42,32 @@ export class PanelRecurringController {
   async update(
     @Param('clubId', ParseUUIDPipe) clubId: string,
     @Param('recurringId', ParseUUIDPipe) recurringId: string,
+    @CurrentUser() user: User,
     @Body() dto: UpdateRecurringBookingDto,
   ) {
-    return this.editor.update(await this.clubs.getById(clubId), recurringId, dto);
+    return this.editor.update(await this.clubs.getById(clubId), user.id, recurringId, dto);
+  }
+
+  /** Cómo quedarían las próximas fechas con esa edición, y si se puede guardar. No guarda nada. */
+  @Post('recurring-bookings/:recurringId/preview')
+  async preview(
+    @Param('clubId', ParseUUIDPipe) clubId: string,
+    @Param('recurringId', ParseUUIDPipe) recurringId: string,
+    @Body() dto: UpdateRecurringBookingDto,
+  ) {
+    return this.previews.preview(await this.clubs.getById(clubId), recurringId, dto);
+  }
+
+  /** Cambia la hora, la duración o la cancha de una sola fecha. */
+  @Post('recurring-bookings/:recurringId/dates/:date/move')
+  async moveDate(
+    @Param('clubId', ParseUUIDPipe) clubId: string,
+    @Param('recurringId', ParseUUIDPipe) recurringId: string,
+    @Param('date') date: string,
+    @CurrentUser() user: User,
+    @Body() dto: MoveDateDto,
+  ) {
+    return this.mover.move(await this.clubs.getById(clubId), user.id, recurringId, date, dto);
   }
 
   @Post('recurring-bookings/:recurringId/end')

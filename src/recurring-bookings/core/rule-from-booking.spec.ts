@@ -12,6 +12,7 @@ describe('ruleFromBooking', () => {
       dayOfWeek: 2,
       startMinute: 1260,
       durationMinutes: 60,
+      weeksOfMonth: [1, 2, 3, 4, 5],
       startsOn: '2026-12-08',
       endsOn: null,
     });
@@ -53,5 +54,11 @@ describe('isOccurrenceOf', () => {
     expect(isOccurrenceOf(rule, at('2026-12-15', 21 * 60, 90), TZ)).toBe(false);
     expect(isOccurrenceOf(rule, at('2026-12-16', 21 * 60), TZ)).toBe(false);
     expect(isOccurrenceOf(rule, at('2026-12-01', 21 * 60), TZ)).toBe(false);
+  });
+
+  it('un martes de una semana del mes que no le toca, no', () => {
+    const firstTwo = { ...rule, weeksOfMonth: [1, 2] };
+    expect(isOccurrenceOf(firstTwo, at('2026-12-08', 21 * 60), TZ)).toBe(true); // 2º martes
+    expect(isOccurrenceOf(firstTwo, at('2026-12-15', 21 * 60), TZ)).toBe(false); // 3º martes
   });
 });

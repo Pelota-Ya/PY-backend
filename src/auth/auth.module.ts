@@ -12,11 +12,12 @@ import { ClubAccessGuard } from './club-access.guard';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { PasswordLinkController } from './password-link/password-link.controller';
 import { PasswordLinkService } from './password-link/password-link.service';
+import { RevokedSession } from './revoked-session.entity';
 
 @Global()
 @Module({
   imports: [
-    TypeOrmModule.forFeature([User, ClubMember]),
+    TypeOrmModule.forFeature([User, ClubMember, RevokedSession]),
     JwtModule.registerAsync({
       useFactory: () => ({ secret: env().JWT_SECRET, signOptions: { expiresIn: `${SESSION_HOURS}h` } }),
     }),

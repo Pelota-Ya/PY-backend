@@ -140,5 +140,5 @@ export const webBookingLimitReached = () =>
   new ApiError(
     HttpStatus.UNPROCESSABLE_ENTITY,
     'TOO_MANY_BOOKINGS',
-    'No podés reservar más turnos por la web con este número. Para reservar, escribile al club.',
+    'Con este número ya no podés reservar más turnos por la web en este club. Escribile al club: te anotan este turno o te habilitan para reservar más.',
   );

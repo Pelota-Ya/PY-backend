@@ -1,4 +1,6 @@
 import { AdminAudit } from '@/admin/admin-audit.entity';
+import { LoginFailure } from '@/auth/login-failure.entity';
+import { RevokedSession } from '@/auth/revoked-session.entity';
 import { Booking } from '@/bookings/booking.entity';
 import { Club } from '@/clubs/club.entity';
 import { ClubMember } from '@/clubs/club-member.entity';
@@ -7,6 +9,7 @@ import { PriceRule } from '@/courts/price-rule.entity';
 import { Sport } from '@/courts/sport.entity';
 import { Customer } from '@/customers/customer.entity';
 import { CustomerOutcome } from '@/customers/customer-outcome.entity';
+import { NotificationDismissal } from '@/notifications/notification-dismissal.entity';
 import { RecurringBooking } from '@/recurring-bookings/recurring-booking.entity';
 import { RecurringConflict } from '@/recurring-bookings/recurring-conflict.entity';
 import { User } from '@/users/user.entity';
@@ -29,4 +32,7 @@ export const ENTITIES = [
   RecurringBooking,
   RecurringConflict,
   AdminAudit,
+  NotificationDismissal,
+  RevokedSession,
+  LoginFailure,
 ];

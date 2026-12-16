@@ -46,14 +46,14 @@ describe('Panel: volver a agendar una fecha salteada', () => {
   const http = () => request(app.getHttpServer());
   const base = () => `/clubs/${club.id}/recurring-bookings`;
   const post = (path: string, body: object = {}) => http().post(`${base()}/${path}`).set('Cookie', cookie).send(body);
-  const create = async (startMinute: number) => {
+  const create = async (startMinute: number, dayOfWeek = dow) => {
     const r = await http()
       .post(base())
       .set('Cookie', cookie)
       .send({
         id: randomUUID(),
         courtId: court.id,
-        dayOfWeek: dow,
+        dayOfWeek,
         startMinute,
         customerName: 'Los del laburo',
         customerPhone: `11 5555-${phoneSeq++}`,
@@ -84,17 +84,15 @@ describe('Panel: volver a agendar una fecha salteada', () => {
     court = await ds
       .getRepository(Court)
       .save({ clubId: club.id, name: 'Cancha 1', sportCode: 'futbol5', slotMinutes: 60 });
-    await ds
-      .getRepository(PriceRule)
-      .save(
-        [0, 1, 2, 3, 4, 5, 6].map((d) => ({
-          courtId: court.id,
-          dayOfWeek: d,
-          startMinute: h(9),
-          endMinute: 0,
-          price: 30000,
-        })),
-      );
+    await ds.getRepository(PriceRule).save(
+      [0, 1, 2, 3, 4, 5, 6].map((d) => ({
+        courtId: court.id,
+        dayOfWeek: d,
+        startMinute: h(9),
+        endMinute: 0,
+        price: 30000,
+      })),
+    );
 
     const other = await clubs.save({ name: 'Otro', slug: SLUGS[1], address: '-', city: '-', lifecycle: 'pilot' });
     const otherCourt = await ds
@@ -172,6 +170,33 @@ describe('Panel: volver a agendar una fecha salteada', () => {
       .getRepository(Booking)
       .findOneByOrFail({ recurringBookingId: rule.id, startsAt: localToInstant(week2, h(12), TZ) });
     expect(b.status).toBe('cancelled');
+  });
+
+  it('una fecha movida a otro día y salteada no vuelve sobre otro turno fijo de ese otro día', async () => {
+    const rule = await create(h(9));
+    const far = addLocalDays(first, 70);
+    const movedTo = addLocalDays(far, 1);
+    const { customerId } = await ds.getRepository(RecurringBooking).findOneByOrFail({ id: rule.id });
+    await ds.getRepository(Booking).save({
+      clubId: club.id,
+      courtId: court.id,
+      customerId,
+      startsAt: localToInstant(movedTo, h(11), TZ),
+      endsAt: localToInstant(movedTo, h(12), TZ),
+      kind: 'booking',
+      source: 'recurring',
+      status: 'cancelled',
+      cancelledBy: 'club',
+      cancelledAt: new Date(),
+      recurringBookingId: rule.id,
+      occurrenceDate: far,
+      occurrenceMoved: true,
+    });
+    await create(h(11), localDayOfWeek(movedTo, TZ));
+
+    const r = await post(`${rule.id}/unskip`, { date: far });
+    expect(r.status).toBe(409);
+    expect(r.body.code).toBe('RECURRING_CLASH');
   });
 
   it('una fecha que no está salteada avisa', async () => {
