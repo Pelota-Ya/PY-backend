@@ -19,13 +19,15 @@ export function bookingClashes<T extends TimedItem>(
   items: T[],
   tz: string,
   now: Date,
+  /** Fechas del turno fijo que no van a usar su horario (movidas, salteadas o ya empezadas). */
+  skipDates: ReadonlySet<string> = new Set(),
 ): { item: T; occurrence: Occurrence }[] {
   const out: { item: T; occurrence: Occurrence }[] = [];
   for (const item of items) {
     const from = addLocalDays(instantToLocalDate(item.startsAt, tz), -1);
     const days = daysBetween(from, instantToLocalDate(item.endsAt, tz)) + 1;
     const hit = occurrencesBetween(rule, from, days, tz).find(
-      (o) => o.startsAt > now && o.startsAt < item.endsAt && item.startsAt < o.endsAt,
+      (o) => !skipDates.has(o.date) && o.startsAt > now && o.startsAt < item.endsAt && item.startsAt < o.endsAt,
     );
     if (hit) out.push({ item, occurrence: hit });
   }
@@ -40,7 +42,14 @@ export function bookingClashes<T extends TimedItem>(
  * del mes, pueden cruzarse recién en un mes con 5º lunes (o, cruzando la medianoche, en el último día de un mes largo):
  * se miran 430 días. Con `today`, se mira desde hoy: lo que ya pasó no choca (al editar, `startsOn` puede ser viejo).
  */
-export function rulesOverlap(a: RecurringRule, b: RecurringRule, tz: string, today = ''): boolean {
+export function rulesOverlap(
+  a: RecurringRule,
+  b: RecurringRule,
+  tz: string,
+  today = '',
+  /** Fechas de `a` que no van a usar su horario. */
+  skipDates: ReadonlySet<string> = new Set(),
+): boolean {
   const open = '9999-12-31';
   const from = addLocalDays(
     [a.startsOn, b.startsOn, today].reduce((x, y) => (x > y ? x : y)),
@@ -50,11 +59,12 @@ export function rulesOverlap(a: RecurringRule, b: RecurringRule, tz: string, tod
   const lastB = b.endsOn ?? open;
   const to = addLocalDays(lastA < lastB ? lastA : lastB, 1);
   const span = isEveryWeek(a.weeksOfMonth) && isEveryWeek(b.weeksOfMonth) ? 9 : 430;
-  const days = Math.min(daysBetween(from, to) + 1, span);
+  // Si en las primeras fechas se saltea alguna, hay que mirar una más adelante por cada una.
+  const days = Math.min(daysBetween(from, to) + 1, span + skipDates.size * 7);
   if (days <= 0) return false;
   const occB = occurrencesBetween(b, from, days, tz);
-  return occurrencesBetween(a, from, days, tz).some((x) =>
-    occB.some((y) => x.startsAt < y.endsAt && y.startsAt < x.endsAt),
+  return occurrencesBetween(a, from, days, tz).some(
+    (x) => !skipDates.has(x.date) && occB.some((y) => x.startsAt < y.endsAt && y.startsAt < x.endsAt),
   );
 }
 

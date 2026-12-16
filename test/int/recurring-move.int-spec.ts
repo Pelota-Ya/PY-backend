@@ -17,6 +17,8 @@ import { Club } from '@/clubs/club.entity';
 import { ClubMember } from '@/clubs/club-member.entity';
 import { ApiExceptionFilter } from '@/common/api-exception.filter';
 import { Court } from '@/courts/court.entity';
+import { CourtDeletionService } from '@/courts/court-deletion.service';
+import { CourtEditorService } from '@/courts/court-editor.service';
 import { PriceRule } from '@/courts/price-rule.entity';
 import { Customer } from '@/customers/customer.entity';
 import { RecurringBooking } from '@/recurring-bookings/recurring-booking.entity';
@@ -74,6 +76,15 @@ describe('Panel: mover una fecha y editar desde una fecha', () => {
   const move = (id: string, date: string, body: object) => post(`${id}/dates/${date}/move`, body);
   const list = async () =>
     (await http().get(base()).set('Cookie', cookie)).body as { id: string; startsOn: string; endsOn: string | null }[];
+  const block = (date: string, minute: number) =>
+    ds.getRepository(Booking).save({
+      clubId: club.id,
+      courtId: court1.id,
+      startsAt: localToInstant(date, minute, TZ),
+      endsAt: localToInstant(date, minute + 60, TZ),
+      kind: 'block',
+      source: 'manual',
+    });
   const runJob = () => app.get(RecurringMaterializerService).materialize(new Date(), { clubId: club.id });
   const dateOf = (body: { upcoming: Upcoming[] }, date: string) => body.upcoming.find((u) => u.date === date);
   const at = (date: string, minute: number) => localToInstant(date, minute, TZ).toISOString();
@@ -245,6 +256,60 @@ describe('Panel: mover una fecha y editar desde una fecha', () => {
       expect(both.map((r) => r.status).sort()).toEqual([201, 409]);
     });
 
+    it('una movida cuyo horario de siempre se ocupó no impide editar el turno fijo', async () => {
+      const rule = await create();
+      await move(rule.id, week(1), { startMinute: h(19) });
+      await block(week(1), h(21));
+      expect((await patch(rule.id, { durationMinutes: 120 })).status).toBe(200);
+      // En las demás fechas sí choca.
+      await block(week(2), h(17));
+      expect((await patch(rule.id, { startMinute: h(17), durationMinutes: 60 })).body.code).toBe('RECURRING_CLASH');
+    });
+
+    it('una movida de un día que ya no le toca se saltea y se puede deshacer', async () => {
+      const rule = await create();
+      await move(rule.id, first, { startMinute: h(19) });
+      await patch(rule.id, { dayOfWeek: laterDow });
+      await post(`${rule.id}/skip`, { date: first });
+      const r = await post(`${rule.id}/unskip`, { date: first });
+      expect(dateOf(r.body, first)).toMatchObject({ status: 'booked', startsAt: at(first, h(19)), moved: true });
+    });
+
+    it('mandar lo mismo no le cambia el precio', async () => {
+      const rule = await create();
+      await ds.getRepository(Booking).update({ recurringBookingId: rule.id, occurrenceDate: first }, { price: 123 });
+      await move(rule.id, first, {});
+      expect((await rows(rule.id))[0].price).toBe(123);
+    });
+
+    it('si se borra la cancha a la que se movió, queda salteada: el job no la vuelve a agendar', async () => {
+      const rule = await create();
+      const temp = await ds
+        .getRepository(Court)
+        .save({ clubId: club.id, name: 'Provisoria', sportCode: 'futbol5', slotMinutes: 60 });
+      await openAllDay(temp.id, 10000);
+      await move(rule.id, first, { courtId: temp.id });
+      await app.get(CourtDeletionService).delete(club.id, temp.id);
+      await runJob();
+      const [row] = await rows(rule.id);
+      expect(row).toMatchObject({ occurrenceDate: first, status: 'cancelled', courtId: court1.id });
+    });
+
+    it('mover una fecha sin agendar no se traba con una reserva web del mismo cliente en esa cancha', async () => {
+      const rule = await create();
+      // La reserva web: primero el cliente, después la cancha.
+      let moving!: ReturnType<typeof move>;
+      await ds.transaction(async (em) => {
+        await em.query('SELECT 1 FROM customers WHERE id = $1 FOR UPDATE', [rule.customer.id]);
+        moving = move(rule.id, week(10), { startMinute: h(19) });
+        const sent = moving.then((r) => r);
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        await em.query('SELECT 1 FROM courts WHERE id = $1 FOR UPDATE', [court1.id]);
+        void sent;
+      });
+      expect((await moving).status).toBe(201);
+    });
+
     it('valida la fecha, el horario y la pertenencia', async () => {
       const rule = await create();
       expect((await move(rule.id, later, { startMinute: h(20) })).body.code).toBe('NOT_AN_OCCURRENCE');
@@ -308,6 +373,43 @@ describe('Panel: mover una fecha y editar desde una fecha', () => {
       expect(r.body.recurringBooking.upcoming[0].date).toBe(addLocalDays(dayBefore, 7));
     });
 
+    it('un turno que ya empezaron a jugar no se cancela al editar', async () => {
+      const rule = await create();
+      await ds
+        .getRepository(Booking)
+        .update({ recurringBookingId: rule.id, occurrenceDate: first }, { startedAt: new Date() });
+      await patch(rule.id, { startMinute: h(22) });
+      const [row] = await rows(rule.id);
+      expect(row).toMatchObject({ occurrenceDate: first, status: 'confirmed' });
+      expect(row.startsAt.toISOString()).toBe(at(first, h(21)));
+    });
+
+    it('una fecha movida anterior a "desde cuándo" no cambia de cliente', async () => {
+      const rule = await create();
+      await move(rule.id, first, { startMinute: h(19) });
+      await patch(rule.id, { customerName: 'Otro', customerPhone: '11 5555-0002', fromDate: week(1) });
+      expect((await rows(rule.id))[0]).toMatchObject({ occurrenceDate: first, customerId: rule.customer.id });
+    });
+
+    it('la cancha vieja se puede desactivar cuando el turno fijo que se fue de ahí ya terminó', async () => {
+      await ds.getRepository(RecurringBooking).save({
+        clubId: club.id,
+        courtId: court2.id,
+        customerId: (await create()).customer.id,
+        dayOfWeek: dow,
+        startMinute: h(20),
+        durationMinutes: 60,
+        startsOn: week(-10),
+        endsOn: week(-1),
+      });
+      const rules = await ds.getRepository(PriceRule).findBy({ courtId: court2.id });
+      const schedule = [{ days: rules.map((r) => r.dayOfWeek), startMinute: h(9), endMinute: 0, price: 40000 }];
+      const dto = { name: 'Cancha 2', sportCode: 'futbol5', slotMinutes: 60, schedule };
+      const editor = app.get(CourtEditorService);
+      for (const active of [false, true])
+        await ds.transaction((em) => editor.update(em, club.id, court2.id, dto, { active, confirmOutside: true }));
+    });
+
     it('valida la fecha', async () => {
       const rule = await create();
       expect((await patch(rule.id, { startMinute: h(22), fromDate: '2026-02-31' })).body.code).toBe('BAD_DATE');
@@ -348,10 +450,36 @@ describe('Panel: mover una fecha y editar desde una fecha', () => {
       ]);
     });
 
+    it('cambiar solo el precio no avisa de un choque que ya estaba, y se guarda (también desde más adelante)', async () => {
+      const rule = await create();
+      await block(week(9), h(21));
+      expect((await preview(rule.id, { price: 5000 })).body.problem).toBeNull();
+      expect((await preview(rule.id, { price: 5000, fromDate: week(2) })).body.problem).toBeNull();
+      expect((await patch(rule.id, { price: 5000, fromDate: week(2) })).status).toBe(200);
+    });
+
+    it('muestra las fechas agendadas que se cancelan, y son las que cancela al guardar', async () => {
+      const rule = await create();
+      const change = { dayOfWeek: laterDow, fromDate: first };
+      const r = await preview(rule.id, change);
+      const cancelled = r.body.dates.filter((d: { status: string }) => d.status === 'cancelled');
+      expect(cancelled.map((d: { date: string }) => d.date)).toEqual([first, week(1), week(2), week(3)]);
+      expect((await patch(rule.id, change)).body.cancelledCount).toBe(4);
+    });
+
+    it('no promete volver a agendar una fecha que ya empezó', async () => {
+      const rule = await create();
+      await ds
+        .getRepository(Booking)
+        .update({ recurringBookingId: rule.id, occurrenceDate: first }, { startedAt: new Date() });
+      const r = await preview(rule.id, { startMinute: h(22) });
+      expect(r.body.dates[0].date).toBe(week(1));
+    });
+
     it('si no le queda ninguna fecha, nombra cuándo termina', async () => {
       const rule = await create({ endsOn: first });
       const r = await preview(rule.id, { dayOfWeek: laterDow });
-      expect(r.body).toMatchObject({ dates: [], problem: { code: 'NO_DATES' } });
+      expect(r.body).toMatchObject({ dates: [{ date: first, status: 'cancelled' }], problem: { code: 'NO_DATES' } });
       expect(r.body.problem.message).toContain('termina el');
     });
 

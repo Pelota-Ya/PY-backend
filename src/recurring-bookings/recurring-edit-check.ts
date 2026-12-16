@@ -10,7 +10,6 @@ import { Court } from '@/courts/court.entity';
 import { assertFitsSchedule, assertHasDates } from './assert-fits-schedule';
 import { nextSchedule, type Schedule, scheduleChanged } from './core/reschedule';
 import { type EditPlan, planEdit } from './core/split';
-import type { RecurringRule } from './occurrences';
 import { findClashes } from './recurring-clash-finder';
 import type { UpdateRecurringBookingDto } from './recurring-bookings.dto';
 import { RecurringBooking } from './recurring-booking.entity';
@@ -20,7 +19,9 @@ import { MAX_DAYS_AHEAD } from './recurring-occurrence';
 export interface PreparedEdit extends EditPlan {
   current: RecurringBooking;
   schedule: Schedule;
-  /** Si el cambio toca las fechas (otro horario, otra cancha, otras semanas o desde otra fecha). */
+  /** Si cambia el día, la hora, la duración, las semanas o la cancha. */
+  reschedules: boolean;
+  /** Si el cambio toca las fechas: cambia el horario, o el turno fijo se parte o empieza en otra fecha. */
   movesDates: boolean;
 }
 
@@ -53,30 +54,31 @@ export async function prepareEdit(
   if (!current) throw ruleNotFound();
   if (!current.active || (current.endsOn !== null && current.endsOn < today)) throw notActive();
   const schedule = nextSchedule(current, dto);
+  const reschedules = scheduleChanged(current, schedule);
   const plan = planEdit(current, schedule, dto.fromDate, today, now, tz);
   return {
     ...plan,
     current,
     schedule,
-    movesDates: scheduleChanged(current, schedule) || plan.closeOn !== null || plan.rule.startsOn !== current.startsOn,
+    reschedules,
+    movesDates: reschedules || plan.closeOn !== null || plan.rule.startsOn !== current.startsOn,
   };
 }
 
-/** El horario nuevo tiene que poder agendarse entero, con las mismas reglas que el alta. */
+/**
+ * El horario nuevo tiene que poder agendarse entero, con las mismas reglas que el alta. Si el horario es el mismo
+ * (cambia el precio o el cliente), no se vuelve a chequear: un choque que ya estaba no impide corregir un nombre.
+ */
 export async function assertCanMove(
   em: EntityManager,
   club: Club,
   id: string,
-  courtId: string,
-  rule: RecurringRule,
+  { schedule: { courtId }, rule, reschedules, movesDates }: PreparedEdit,
   now: Date,
 ) {
+  if (!movesDates) return;
   const tz = club.timezone;
   const today = instantToLocalDate(now, tz);
-  const court = await em.findOne(Court, { where: { id: courtId, clubId: club.id }, relations: { priceRules: true } });
-  if (!court) throw notFound('No encontramos esa cancha.');
-  if (!court.active) throw courtInactive();
-  if (rule.durationMinutes % 15 !== 0) throw badDuration();
   assertHasDates(
     rule,
     rule.startsOn > today ? rule.startsOn : today,
@@ -87,6 +89,11 @@ export async function assertCanMove(
       ? `Este turno fijo termina el ${shortDate(rule.endsOn, tz)} y con ese cambio no le queda ninguna fecha. Elegí otro día u otras semanas.`
       : undefined,
   );
+  if (!reschedules) return;
+  const court = await em.findOne(Court, { where: { id: courtId, clubId: club.id }, relations: { priceRules: true } });
+  if (!court) throw notFound('No encontramos esa cancha.');
+  if (!court.active) throw courtInactive();
+  if (rule.durationMinutes % 15 !== 0) throw badDuration();
   assertFitsSchedule(court.priceRules, rule);
   const clashes = await findClashes(em, courtId, rule, tz, today, now, { ignoreRecurringId: id });
   if (clashes.length > 0) throw clashError(clashes, tz);

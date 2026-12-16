@@ -1,10 +1,11 @@
 import { HttpStatus } from '@nestjs/common';
 import type { DataSource, EntityManager } from 'typeorm';
 import { addLocalDays, instantToLocalDate, isValidLocalDate } from '@/availability/core/local-time';
-import { ACTIVE_STATUSES, Booking } from '@/bookings/booking.entity';
+import { Booking } from '@/bookings/booking.entity';
 import { slotTaken } from '@/bookings/booking-insert';
 import type { Club } from '@/clubs/club.entity';
 import { ApiError, isPgError, PG } from '@/common/api-error';
+import { Customer } from '@/customers/customer.entity';
 import { occurrencesBetween, type Occurrence } from './occurrences';
 import { RecurringBooking } from './recurring-booking.entity';
 import { notActive, ruleNotFound } from './recurring-errors';
@@ -24,6 +25,21 @@ export interface LockedOccurrence {
 }
 
 /**
+ * Lock del cliente de un turno fijo, antes que el de la regla y el de la cancha: el mismo orden que la reserva web y la
+ * aprobación de pedidos. Guardar una reserva o un turno fijo toma al cliente por la clave foránea; si se tomara recién
+ * ahí, se trabaría con una reserva web de ese mismo cliente en esa cancha. NO KEY: no frena al job, que agenda con la
+ * regla tomada.
+ */
+export async function lockRuleCustomer(em: EntityManager, clubId: string, ruleId: string) {
+  const rule = await em.findOne(RecurringBooking, {
+    where: { id: ruleId, clubId },
+    select: { id: true, customerId: true },
+  });
+  if (!rule) throw ruleNotFound();
+  await em.findOne(Customer, { where: { id: rule.customerId, clubId }, lock: { mode: 'for_no_key_update' } });
+}
+
+/**
  * La regla con lock exclusivo y la fecha pedida, validada: que sea de este turno fijo, que no haya pasado y que no
  * hayan empezado a jugar. Con el lock no se cruza con una edición, una baja ni el job de la noche.
  */
@@ -35,6 +51,7 @@ export async function lockOccurrence(
   now: Date,
 ): Promise<LockedOccurrence> {
   if (!isValidLocalDate(date)) throw error(HttpStatus.BAD_REQUEST, 'BAD_DATE', 'La fecha no es válida.');
+  await lockRuleCustomer(em, club.id, id);
   const rule = await em.findOne(RecurringBooking, {
     where: { id, clubId: club.id },
     lock: { mode: 'pessimistic_write' },
@@ -43,7 +60,7 @@ export async function lockOccurrence(
   if (!rule.active) throw notActive();
   const occ: Occurrence | null = occurrencesBetween(rule, date, 1, club.timezone)[0] ?? null;
   const row = await em.findOneBy(Booking, { recurringBookingId: id, occurrenceDate: date });
-  if (!occ && !(row?.occurrenceMoved && ACTIVE_STATUSES.includes(row.status)))
+  if (!occ && !row?.occurrenceMoved)
     throw error(HttpStatus.UNPROCESSABLE_ENTITY, 'NOT_AN_OCCURRENCE', 'Ese día no le toca a este turno fijo.');
   if ((row ?? occ).startsAt <= now) throw error(HttpStatus.UNPROCESSABLE_ENTITY, 'PAST_DATE', 'Esa fecha ya pasó.');
   if (row?.startedAt) throw error(HttpStatus.CONFLICT, 'ALREADY_STARTED', 'Ese turno ya empezó.');

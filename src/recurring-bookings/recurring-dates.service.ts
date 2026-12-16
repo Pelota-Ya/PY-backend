@@ -10,7 +10,7 @@ import { Court } from '@/courts/court.entity';
 import { findDateClashes } from './recurring-clash-finder';
 import { RecurringBookingsService } from './recurring-bookings.service';
 import { RecurringConflict } from './recurring-conflict.entity';
-import { clashError } from './recurring-errors';
+import { clashError, courtInactive } from './recurring-errors';
 import { lockOccurrence, occurrenceTransaction } from './recurring-occurrence';
 
 /**
@@ -81,7 +81,8 @@ export class RecurringDatesService {
       : { courtId: rule.courtId, startsAt: occ!.startsAt, endsAt: occ!.endsAt };
 
     // Lock de la cancha, como el alta: dos cambios a la vez en la cancha no pasan los dos el chequeo de choques.
-    await em.findOne(Court, { where: { id: slot.courtId }, lock: { mode: 'pessimistic_write' } });
+    const court = await em.findOne(Court, { where: { id: slot.courtId }, lock: { mode: 'pessimistic_write' } });
+    if (!court?.active) throw courtInactive();
     const clashes = await findDateClashes(em, slot.courtId, slot, date, club.timezone, id);
     if (clashes.length > 0) throw clashError(clashes, club.timezone);
 

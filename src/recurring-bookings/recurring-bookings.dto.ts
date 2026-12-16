@@ -184,5 +184,6 @@ export class UpdateRecurringBookingDto {
   @IsOptional()
   @IsInt({ message: 'El precio tiene que ser un número entero.' })
   @Min(0, { message: 'El precio no puede ser negativo.' })
+  @Max(100_000_000, { message: 'El precio puede ser de hasta $100.000.000.' })
   price?: number | null;
 }

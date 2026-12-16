@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { DataSource, MoreThan } from 'typeorm';
+import { DataSource, MoreThanOrEqual } from 'typeorm';
 import { daysBetween, instantToLocalDate } from '@/availability/core/local-time';
 import { ACTIVE_STATUSES, Booking } from '@/bookings/booking.entity';
 import type { Club } from '@/clubs/club.entity';
@@ -20,8 +20,9 @@ export interface PreviewDate {
   startsAt: string;
   endsAt: string;
   courtId: string;
-  /** unchanged: queda como estaba · free: se agenda · clash: ocupada · moved / skipped: ya la cambió el encargado. */
-  status: 'unchanged' | 'free' | 'clash' | 'moved' | 'skipped';
+  /** unchanged: queda como estaba · free: se agenda · clash: ocupada · moved / skipped: ya la cambió el encargado ·
+   * cancelled: estaba agendada y ese día ya no le toca. */
+  status: 'unchanged' | 'free' | 'clash' | 'moved' | 'skipped' | 'cancelled';
   /** Con qué choca, ej. "el turno de Martín del lunes 12/1 a las 22:00". */
   clash: string | null;
 }
@@ -35,18 +36,22 @@ export class RecurringPreviewService {
     const em = this.ds.manager;
     const tz = club.timezone;
     const today = instantToLocalDate(now, tz);
-    const { current, schedule, rule, closeOn } = await prepareEdit(em, club, id, dto, now);
+    const edit = await prepareEdit(em, club, id, dto, now);
+    const { current, schedule, rule, closeOn } = edit;
 
     // El mismo chequeo que al guardar: mira todas las fechas, no solo las que se muestran.
     let problem: { code: string; message: string } | null = null;
     try {
-      await assertCanMove(em, club, id, schedule.courtId, rule, now);
+      await assertCanMove(em, club, id, edit, now);
     } catch (e) {
       if (!(e instanceof ApiError)) throw e;
       problem = { code: (e.getResponse() as { code: string }).code, message: e.message };
     }
 
-    const rows = await em.find(Booking, { where: { recurringBookingId: id, startsAt: MoreThan(now) } });
+    const rows = await em.find(Booking, { where: { recurringBookingId: id, occurrenceDate: MoreThanOrEqual(today) } });
+    // La de hoy que ya empezó (o ya se jugó) queda como está: no se vuelve a agendar a la hora nueva.
+    const started = new Set(rows.filter((r) => r.startedAt || r.startsAt <= now).map((r) => r.occurrenceDate));
+    const open = (o: Occurrence) => o.startsAt > now && !started.has(o.date);
     const rowOf = (date: string) => rows.find((r) => r.occurrenceDate === date);
     const view = (o: Occurrence, courtId: string, status: PreviewDate['status'], clash: string | null = null) => ({
       date: o.date,
@@ -68,15 +73,13 @@ export class RecurringPreviewService {
 
     const before = closeOn
       ? occurrencesBetween(current, today, daysBetween(today, closeOn) + 1, tz)
-          .filter((o) => o.startsAt > now)
+          .filter(open)
           .slice(-DATES_BEFORE)
           .map((o) => handled(o, current.courtId) ?? view(o, current.courtId, 'unchanged'))
       : [];
 
     const from = rule.startsOn > today ? rule.startsOn : today;
-    const next = occurrencesBetween(rule, from, 372, tz)
-      .filter((o) => o.startsAt > now)
-      .slice(0, DATES_AFTER);
+    const next = occurrencesBetween(rule, from, 372, tz).filter(open).slice(0, DATES_AFTER);
     const after: PreviewDate[] = [];
     for (const o of next) {
       const done = handled(o, schedule.courtId);
@@ -105,6 +108,7 @@ export class RecurringPreviewService {
       .filter(
         (r) =>
           r.occurrenceMoved &&
+          !started.has(r.occurrenceDate) &&
           ACTIVE_STATUSES.includes(r.status) &&
           r.occurrenceDate! >= from &&
           r.occurrenceDate! <= last &&
@@ -112,6 +116,22 @@ export class RecurringPreviewService {
       )
       .map((r) => view({ date: r.occurrenceDate!, startsAt: r.startsAt, endsAt: r.endsAt }, r.courtId, 'moved'));
 
-    return { dates: [...before, ...after, ...kept].sort((a, b) => a.startsAt.localeCompare(b.startsAt)), problem };
+    // Las agendadas de un día que deja de tocarle: se cancelan al guardar, y el encargado tiene que saberlo antes.
+    const cutoff = dto.fromDate && dto.fromDate > today ? dto.fromDate : today;
+    const cancelled = rows
+      .filter(
+        (r) =>
+          !r.occurrenceMoved &&
+          ACTIVE_STATUSES.includes(r.status) &&
+          !started.has(r.occurrenceDate) &&
+          r.occurrenceDate! >= cutoff &&
+          occurrencesBetween(rule, r.occurrenceDate!, 1, tz).length === 0,
+      )
+      .map((r) => view({ date: r.occurrenceDate!, startsAt: r.startsAt, endsAt: r.endsAt }, r.courtId, 'cancelled'));
+
+    return {
+      dates: [...before, ...after, ...kept, ...cancelled].sort((a, b) => a.startsAt.localeCompare(b.startsAt)),
+      problem,
+    };
   }
 }

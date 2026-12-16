@@ -1,4 +1,4 @@
-import { type EntityManager, In, LessThan, MoreThan, Not } from 'typeorm';
+import { type EntityManager, In, LessThan, MoreThan, MoreThanOrEqual, Not } from 'typeorm';
 import { addLocalDays, localToInstant } from '@/availability/core/local-time';
 import { ACTIVE_STATUSES, Booking } from '@/bookings/booking.entity';
 import { bookingClashes, type Clash, rulesOverlap } from './core/clashes';
@@ -26,7 +26,10 @@ export async function findClashes(
 ): Promise<Clash[]> {
   const { excludeBookingIds = new Set<string>(), ignoreRecurringId } = opts;
   const from = localToInstant(rule.startsOn, 0, tz);
-  const [rules, bookings] = await Promise.all([
+  const [own, rules, bookings] = await Promise.all([
+    ignoreRecurringId
+      ? em.find(Booking, { where: { recurringBookingId: ignoreRecurringId, occurrenceDate: MoreThanOrEqual(today) } })
+      : [],
     em.find(RecurringBooking, { where: { courtId, active: true }, relations: { customer: true } }),
     em.find(Booking, {
       where: {
@@ -41,8 +44,18 @@ export async function findClashes(
     }),
   ]);
 
+  // Sus fechas movidas o salteadas se conservan al editar, y la de hoy que ya empezó no se vuelve a agendar: ninguna
+  // va a usar el horario nuevo, así que ahí no hay choque.
+  const skipDates = new Set(
+    own
+      .filter((b) => b.occurrenceMoved || !ACTIVE_STATUSES.includes(b.status) || b.startedAt || b.startsAt <= now)
+      .map((b) => b.occurrenceDate!),
+  );
   const clashingRules = rules.filter(
-    (r) => r.id !== ignoreRecurringId && (r.endsOn === null || r.endsOn >= today) && rulesOverlap(rule, r, tz, today),
+    (r) =>
+      r.id !== ignoreRecurringId &&
+      (r.endsOn === null || r.endsOn >= today) &&
+      rulesOverlap(rule, r, tz, today, skipDates),
   );
   const ruleIds = new Set(clashingRules.map((r) => r.id));
   const clashes: Clash[] = clashingRules.map(ruleClash);
@@ -51,7 +64,7 @@ export async function findClashes(
       !excludeBookingIds.has(b.id) &&
       !(b.recurringBookingId && (ruleIds.has(b.recurringBookingId) || b.recurringBookingId === ignoreRecurringId)),
   );
-  for (const { item: b } of bookingClashes(rule, others, tz, now)) {
+  for (const { item: b } of bookingClashes(rule, others, tz, now, skipDates)) {
     clashes.push(bookingClash(b));
   }
   return clashes;

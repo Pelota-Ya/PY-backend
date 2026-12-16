@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { DataSource, MoreThan, MoreThanOrEqual } from 'typeorm';
+import { DataSource, IsNull, MoreThan, MoreThanOrEqual } from 'typeorm';
 import { AvailabilityService } from '@/availability/availability.service';
 import { addLocalDays, localToInstant } from '@/availability/core/local-time';
 import { ACTIVE_STATUSES, Booking } from '@/bookings/booking.entity';
@@ -16,6 +16,7 @@ import { RecurringBooking } from './recurring-booking.entity';
 import { RecurringBookingsService } from './recurring-bookings.service';
 import { RecurringConflict } from './recurring-conflict.entity';
 import { assertCanMove, prepareEdit } from './recurring-edit-check';
+import { lockRuleCustomer } from './recurring-occurrence';
 import { RecurringMaterializerService } from './recurring-materializer.service';
 
 /**
@@ -54,6 +55,7 @@ export class RecurringEditorService {
                 em,
               )
             : null;
+        if (!newCustomer) await lockRuleCustomer(em, club.id, id);
         const edit = await prepareEdit(em, club, id, dto, now, true);
         const { current, schedule, rule, closeOn } = edit;
         movesDates = edit.movesDates;
@@ -63,7 +65,7 @@ export class RecurringEditorService {
             where: { id: schedule.courtId, clubId: club.id },
             lock: { mode: 'pessimistic_write' },
           });
-          await assertCanMove(em, club, id, schedule.courtId, rule, now);
+          await assertCanMove(em, club, id, edit, now);
         }
 
         const customerId = newCustomer?.id ?? current.customerId;
@@ -78,12 +80,16 @@ export class RecurringEditorService {
           await em.update(RecurringBooking, { id }, saved);
         }
 
+        // Con "desde cuándo" más adelante, las fechas anteriores (aunque estén movidas) quedan como están.
+        const startsLater = !!dto.fromDate && dto.fromDate > this.availability.today(club, now);
         // Fechas futuras ya guardadas: agendadas, movidas, salteadas o de un pedido web que se hizo fijo.
         const rows = await em.find(Booking, {
           where: {
             recurringBookingId: id,
             startsAt: MoreThan(now),
-            ...(closeOn && { occurrenceDate: MoreThan(closeOn) }),
+            // Una que ya empezaron a jugar (marcaron "Empezó" antes de hora) no se toca.
+            startedAt: IsNull(),
+            ...(startsLater && { occurrenceDate: MoreThanOrEqual(dto.fromDate!) }),
           },
         });
         const plan = movesDates

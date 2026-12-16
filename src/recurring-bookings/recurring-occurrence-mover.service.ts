@@ -63,6 +63,12 @@ export class RecurringOccurrenceMoverService {
       const clashes = await findDateClashes(em, courtId, { startsAt, endsAt }, date, tz, id);
       if (clashes.length > 0) throw clashError(clashes, tz);
 
+      // Si no cambió nada, el precio de esa fecha sigue congelado.
+      const unchanged =
+        row?.courtId === courtId &&
+        row.startsAt.getTime() === startsAt.getTime() &&
+        row.endsAt.getTime() === endsAt.getTime();
+      if (unchanged) return;
       const price = rule.price ?? (await this.availability.priceAt(club, courtId, startsAt)) ?? row?.price ?? null;
       // Si la devolvió a su horario de siempre, deja de estar movida.
       const occurrenceMoved = !(
