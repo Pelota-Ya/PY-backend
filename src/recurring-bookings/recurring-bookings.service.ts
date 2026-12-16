@@ -47,7 +47,7 @@ export class RecurringBookingsService {
         order: { dayOfWeek: 'ASC', startMinute: 'ASC' },
       })
     ).filter((r) => r.endsOn === null || r.endsOn >= today);
-    return this.views(rules, now);
+    return this.views(rules, club.timezone, now);
   }
 
   async create(club: Club, dto: CreateRecurringBookingDto, now = new Date()) {
@@ -190,10 +190,10 @@ export class RecurringBookingsService {
       relations: { customer: true, court: true },
     });
     if (!rule) throw ruleNotFound();
-    return (await this.views([rule], now))[0];
+    return (await this.views([rule], club.timezone, now))[0];
   }
 
-  private async views(rules: RecurringBooking[], now: Date) {
+  private async views(rules: RecurringBooking[], tz: string, now: Date) {
     const ids = rules.map((r) => r.id);
     if (ids.length === 0) return [];
     const [bookings, conflicts] = await Promise.all([
@@ -210,6 +210,7 @@ export class RecurringBookingsService {
         r,
         bookings.filter((b) => b.recurringBookingId === r.id),
         conflicts.filter((c) => c.recurringBookingId === r.id),
+        tz,
       ),
     );
   }

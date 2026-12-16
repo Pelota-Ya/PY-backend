@@ -96,6 +96,25 @@ export class SkipDateDto {
   date!: string;
 }
 
+/** Cambia una sola fecha. Lo que no se manda queda como estaba. */
+export class MoveDateDto {
+  @IsOptional()
+  @IsUUID('4', { message: 'Cancha inválida.' })
+  courtId?: string;
+
+  @IsOptional()
+  @IsInt({ message: 'Elegí la hora.' })
+  @Min(0, { message: 'Elegí la hora.' })
+  @Max(1439, { message: 'Elegí la hora.' })
+  startMinute?: number;
+
+  @IsOptional()
+  @IsInt({ message: 'La duración tiene que ser un número entero de minutos.' })
+  @Min(15, { message: 'La duración mínima es de 15 minutos.' })
+  @Max(300, { message: 'La duración máxima es de 5 horas.' })
+  durationMinutes?: number;
+}
+
 /** Mandado: se cambia. Sin mandar: queda como estaba. `null` solo vale donde se puede borrar (nombre y precio). */
 const sent = (key: keyof UpdateRecurringBookingDto) => (o: UpdateRecurringBookingDto) => o[key] !== undefined;
 /** Cliente: nombre y teléfono van juntos (el cliente se identifica por teléfono). */
@@ -106,6 +125,11 @@ const customerSent = (o: UpdateRecurringBookingDto) => o.customerName !== undefi
  * el cliente, el nombre o el precio, se actualizan sin cancelarlas.
  */
 export class UpdateRecurringBookingDto {
+  /** Desde qué fecha local rige el cambio (las anteriores quedan como están). Sin mandar: desde ya. */
+  @IsOptional()
+  @Matches(DATE, { message: DATE_MESSAGE })
+  fromDate?: string;
+
   @ValidateIf(sent('courtId'))
   @IsUUID('4', { message: 'Cancha inválida.' })
   courtId?: string;

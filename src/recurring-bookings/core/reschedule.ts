@@ -1,4 +1,3 @@
-import { instantToLocalDate } from '@/availability/core/local-time';
 import { normalizeWeeks, occurrencesBetween, type RecurringRule } from '../occurrences';
 
 /** Lo que define dónde y cuándo cae un turno fijo. Si cambia algo de esto, cambian sus fechas. */
@@ -34,24 +33,28 @@ export function scheduleChanged(a: Schedule, b: Schedule): boolean {
 
 /**
  * Qué pasa con las fechas futuras ya guardadas de un turno fijo (agendadas o salteadas) cuando cambia su horario.
+ * - Las que el encargado movió a mano quedan como están (`moved`): eso ya lo arregló con el cliente.
  * - Las que empiezan a la misma hora que una fecha del horario nuevo se conservan (cambia la cancha o el final).
  * - Las salteadas cuyo día sigue teniendo fecha en el horario nuevo se conservan con la hora nueva: si el club salteó
  *   el martes 15 y después corre el turno a las 21:30, el martes 15 sigue salteado.
  * - Las demás se dan de baja (las agendadas se cancelan; las salteadas de un día que ya no le toca se olvidan).
  * Pura.
  */
-export function planReschedule<T extends { startsAt: Date; skipped: boolean }>(
-  rows: T[],
-  rule: RecurringRule,
-  tz: string,
-) {
+export function planReschedule<
+  T extends { startsAt: Date; endsAt: Date; occurrenceDate: string | null; occurrenceMoved: boolean; skipped: boolean },
+>(rows: T[], rule: RecurringRule, tz: string) {
   const keep: { row: T; startsAt: Date; endsAt: Date }[] = [];
   const drop: T[] = [];
+  const moved: T[] = [];
   for (const row of rows) {
-    const [occ] = occurrencesBetween(rule, instantToLocalDate(row.startsAt, tz), 1, tz);
+    if (row.occurrenceMoved && !row.skipped) {
+      moved.push(row);
+      continue;
+    }
+    const [occ] = occurrencesBetween(rule, row.occurrenceDate!, 1, tz);
     const sameStart = occ?.startsAt.getTime() === row.startsAt.getTime();
     if (occ && (sameStart || row.skipped)) keep.push({ row, startsAt: occ.startsAt, endsAt: occ.endsAt });
     else drop.push(row);
   }
-  return { keep, drop };
+  return { keep, drop, moved };
 }

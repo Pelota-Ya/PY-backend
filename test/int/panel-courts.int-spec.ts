@@ -263,6 +263,7 @@ describe('Panel: canchas y precios', () => {
           courtId,
           customerId: customer.id,
           recurringBookingId: ruleId,
+          occurrenceDate: '2030-01-15',
           startsAt: at('2030-01-15', 10),
           endsAt: at('2030-01-15', 11),
           source: 'recurring',

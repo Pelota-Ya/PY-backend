@@ -1,0 +1,67 @@
+import { HttpStatus } from '@nestjs/common';
+import type { DataSource, EntityManager } from 'typeorm';
+import { addLocalDays, instantToLocalDate, isValidLocalDate } from '@/availability/core/local-time';
+import { ACTIVE_STATUSES, Booking } from '@/bookings/booking.entity';
+import { slotTaken } from '@/bookings/booking-insert';
+import type { Club } from '@/clubs/club.entity';
+import { ApiError, isPgError, PG } from '@/common/api-error';
+import { occurrencesBetween, type Occurrence } from './occurrences';
+import { RecurringBooking } from './recurring-booking.entity';
+import { notActive, ruleNotFound } from './recurring-errors';
+
+const error = (status: HttpStatus, code: string, message: string) => new ApiError(status, code, message);
+/** Hasta dónde se puede tocar una fecha suelta o hacer empezar un cambio. */
+export const MAX_DAYS_AHEAD = 366;
+/** Reintentos si choca el código corto (muy improbable). */
+const CODE_ATTEMPTS = 3;
+
+export interface LockedOccurrence {
+  rule: RecurringBooking;
+  /** Cuándo le toca esa fecha según el turno fijo. null: es una fecha movida de un día que ya no le toca. */
+  occ: Occurrence | null;
+  /** La fila guardada de esa fecha (agendada, movida o salteada), si ya existe. */
+  row: Booking | null;
+}
+
+/**
+ * La regla con lock exclusivo y la fecha pedida, validada: que sea de este turno fijo, que no haya pasado y que no
+ * hayan empezado a jugar. Con el lock no se cruza con una edición, una baja ni el job de la noche.
+ */
+export async function lockOccurrence(
+  em: EntityManager,
+  club: Club,
+  id: string,
+  date: string,
+  now: Date,
+): Promise<LockedOccurrence> {
+  if (!isValidLocalDate(date)) throw error(HttpStatus.BAD_REQUEST, 'BAD_DATE', 'La fecha no es válida.');
+  const rule = await em.findOne(RecurringBooking, {
+    where: { id, clubId: club.id },
+    lock: { mode: 'pessimistic_write' },
+  });
+  if (!rule) throw ruleNotFound();
+  if (!rule.active) throw notActive();
+  const occ: Occurrence | null = occurrencesBetween(rule, date, 1, club.timezone)[0] ?? null;
+  const row = await em.findOneBy(Booking, { recurringBookingId: id, occurrenceDate: date });
+  if (!occ && !(row?.occurrenceMoved && ACTIVE_STATUSES.includes(row.status)))
+    throw error(HttpStatus.UNPROCESSABLE_ENTITY, 'NOT_AN_OCCURRENCE', 'Ese día no le toca a este turno fijo.');
+  if ((row ?? occ).startsAt <= now) throw error(HttpStatus.UNPROCESSABLE_ENTITY, 'PAST_DATE', 'Esa fecha ya pasó.');
+  if (row?.startedAt) throw error(HttpStatus.CONFLICT, 'ALREADY_STARTED', 'Ese turno ya empezó.');
+  if (date > addLocalDays(instantToLocalDate(now, club.timezone), MAX_DAYS_AHEAD))
+    throw error(HttpStatus.UNPROCESSABLE_ENTITY, 'TOO_FAR', 'Se pueden cambiar fechas de hasta un año adelante.');
+  return { rule, occ, row };
+}
+
+/** Corre el cambio en una transacción: si la cancha se ocupó, SLOT_TAKEN; si chocó el código corto, reintenta. */
+export async function occurrenceTransaction(ds: DataSource, change: (em: EntityManager) => Promise<void>) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await ds.transaction(change);
+    } catch (e) {
+      if (isPgError(e, PG.EXCLUSION_VIOLATION)) throw slotTaken();
+      const codeTaken =
+        isPgError(e, PG.UNIQUE_VIOLATION) && (e as { constraint?: string }).constraint === 'bookings_club_code_uq';
+      if (!codeTaken || attempt >= CODE_ATTEMPTS) throw e;
+    }
+  }
+}

@@ -21,7 +21,10 @@ const rule = (s: Partial<Schedule>): RecurringRule => ({
 });
 const row = (id: string, date: string, minute: number) => ({
   id,
+  occurrenceDate: date,
   startsAt: localToInstant(date, minute, TZ),
+  endsAt: localToInstant(date, minute + 60, TZ),
+  occurrenceMoved: false,
   skipped: false,
 });
 
@@ -92,6 +95,14 @@ describe('planReschedule', () => {
       },
     ]);
     expect(plan.drop.map((r) => r.id)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('una fecha movida a mano queda como está, aunque cambie la hora o el día del turno fijo', () => {
+    const moved = { ...row('m', '2026-12-15', h(22)), occurrenceMoved: true };
+    for (const patch of [{ startMinute: h(20) }, { dayOfWeek: 4 }]) {
+      const plan = planReschedule([moved], rule(patch), TZ);
+      expect(plan).toEqual({ keep: [], drop: [], moved: [moved] });
+    }
   });
 
   it('cambiar el día no arrastra las salteadas (eran de otro día)', () => {

@@ -1,8 +1,8 @@
-import { type EntityManager, In, LessThan, MoreThan } from 'typeorm';
+import { type EntityManager, In, LessThan, MoreThan, Not } from 'typeorm';
 import { addLocalDays, localToInstant } from '@/availability/core/local-time';
 import { ACTIVE_STATUSES, Booking } from '@/bookings/booking.entity';
 import { bookingClashes, type Clash, rulesOverlap } from './core/clashes';
-import type { RecurringRule } from './occurrences';
+import { occurrencesBetween, type RecurringRule } from './occurrences';
 import { RecurringBooking } from './recurring-booking.entity';
 
 /**
@@ -45,30 +45,83 @@ export async function findClashes(
     (r) => r.id !== ignoreRecurringId && (r.endsOn === null || r.endsOn >= today) && rulesOverlap(rule, r, tz, today),
   );
   const ruleIds = new Set(clashingRules.map((r) => r.id));
-  const clashes: Clash[] = clashingRules.map((r) => ({
-    type: 'recurring',
-    recurringBookingId: r.id,
-    dayOfWeek: r.dayOfWeek,
-    startMinute: r.startMinute,
-    durationMinutes: r.durationMinutes,
-    weeksOfMonth: r.weeksOfMonth,
-    label: r.label,
-    customerName: r.customer.name,
-  }));
+  const clashes: Clash[] = clashingRules.map(ruleClash);
   const others = bookings.filter(
     (b) =>
       !excludeBookingIds.has(b.id) &&
       !(b.recurringBookingId && (ruleIds.has(b.recurringBookingId) || b.recurringBookingId === ignoreRecurringId)),
   );
   for (const { item: b } of bookingClashes(rule, others, tz, now)) {
-    clashes.push({
-      type: b.kind,
-      bookingId: b.id,
-      startsAt: b.startsAt.toISOString(),
-      endsAt: b.endsAt.toISOString(),
-      customerName: b.customer?.name ?? null,
-      blockReason: b.blockReason,
-    });
+    clashes.push(bookingClash(b));
   }
   return clashes;
 }
+
+/**
+ * Lo que ocupa esa cancha en un horario puntual, para una sola fecha de un turno fijo (moverla, volver a agendarla o
+ * mostrarla en la vista previa). De los otros turnos fijos cuentan sus reservas ya agendadas y las fechas que todavía
+ * no se agendaron; una fecha que el club salteó o movió deja libre su horario de siempre.
+ */
+export async function findDateClashes(
+  em: EntityManager,
+  courtId: string,
+  slot: { startsAt: Date; endsAt: Date },
+  date: string,
+  tz: string,
+  ignoreRecurringId: string,
+): Promise<Clash[]> {
+  const [bookings, rules] = await Promise.all([
+    em.find(Booking, {
+      where: {
+        courtId,
+        status: In(ACTIVE_STATUSES),
+        startsAt: LessThan(slot.endsAt),
+        endsAt: MoreThan(slot.startsAt),
+      },
+      relations: { customer: true },
+      order: { startsAt: 'ASC' },
+    }),
+    em.find(RecurringBooking, {
+      where: { courtId, active: true, id: Not(ignoreRecurringId) },
+      relations: { customer: true },
+    }),
+  ]);
+  // Un día antes y uno después, por los turnos que cruzan la medianoche.
+  const hits = rules.flatMap((r) =>
+    occurrencesBetween(r, addLocalDays(date, -1), 3, tz)
+      .filter((o) => o.startsAt < slot.endsAt && slot.startsAt < o.endsAt)
+      .map((o) => ({ rule: r, date: o.date })),
+  );
+  const saved = hits.length
+    ? await em.find(Booking, {
+        where: hits.map((x) => ({ recurringBookingId: x.rule.id, occurrenceDate: x.date })),
+        select: { id: true, recurringBookingId: true, occurrenceDate: true },
+      })
+    : [];
+  return [
+    ...bookings.filter((b) => b.recurringBookingId !== ignoreRecurringId).map(bookingClash),
+    ...hits
+      .filter((x) => !saved.some((b) => b.recurringBookingId === x.rule.id && b.occurrenceDate === x.date))
+      .map((x) => ruleClash(x.rule)),
+  ];
+}
+
+const ruleClash = (r: RecurringBooking): Clash => ({
+  type: 'recurring',
+  recurringBookingId: r.id,
+  dayOfWeek: r.dayOfWeek,
+  startMinute: r.startMinute,
+  durationMinutes: r.durationMinutes,
+  weeksOfMonth: r.weeksOfMonth,
+  label: r.label,
+  customerName: r.customer.name,
+});
+
+const bookingClash = (b: Booking): Clash => ({
+  type: b.kind,
+  bookingId: b.id,
+  startsAt: b.startsAt.toISOString(),
+  endsAt: b.endsAt.toISOString(),
+  customerName: b.customer?.name ?? null,
+  blockReason: b.blockReason,
+});

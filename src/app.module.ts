@@ -39,6 +39,8 @@ import { WebSafetyController } from './panel/web-safety.controller';
 import { ClubDirectoryService } from './public/club-directory.service';
 import { PublicController } from './public/public.controller';
 import { RecurringBookingsService } from './recurring-bookings/recurring-bookings.service';
+import { RecurringPreviewService } from './recurring-bookings/recurring-preview.service';
+import { RecurringOccurrenceMoverService } from './recurring-bookings/recurring-occurrence-mover.service';
 import { RecurringDatesService } from './recurring-bookings/recurring-dates.service';
 import { RecurringEditorService } from './recurring-bookings/recurring-editor.service';
 import { RecurringMaterializerService } from './recurring-bookings/recurring-materializer.service';
@@ -90,6 +92,8 @@ import { RecurringRequestsService } from './recurring-bookings/recurring-request
     RecurringBookingsService,
     RecurringEditorService,
     RecurringDatesService,
+    RecurringOccurrenceMoverService,
+    RecurringPreviewService,
     RecurringRequestsService,
     BookingLifecycleService,
     BookingOutcomesService,

@@ -1,6 +1,6 @@
 import { TZDate } from '@date-fns/tz';
 import { format } from 'date-fns';
-import { addLocalDays, instantToLocalDate, MINUTES_PER_DAY } from '@/availability/core/local-time';
+import { addLocalDays, daysBetween, instantToLocalDate, MINUTES_PER_DAY } from '@/availability/core/local-time';
 import { isEveryWeek, type Occurrence, occurrencesBetween, type RecurringRule } from '../occurrences';
 
 const DAYS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
@@ -83,10 +83,10 @@ export function clashMessage(clashes: Clash[], tz: string, total = clashes.lengt
   const [first] = clashes;
   const rest = total - 1;
   const more = rest === 0 ? '' : rest === 1 ? ' Hay 1 choque más.' : ` Hay ${rest} choques más.`;
-  return `Choca con ${describe(first, tz)}.${more}`;
+  return `Choca con ${describeClash(first, tz)}.${more}`;
 }
 
-function describe(c: Clash, tz: string): string {
+export function describeClash(c: Clash, tz: string): string {
   if (c.type === 'recurring') {
     const who = c.label ?? c.customerName;
     const weeks = isEveryWeek(c.weeksOfMonth) ? '' : `${ordinals(c.weeksOfMonth)} `;
@@ -112,8 +112,4 @@ function ordinals(weeks: number[]): string {
 function hhmm(minute: number): string {
   const m = minute % MINUTES_PER_DAY;
   return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
-}
-
-function daysBetween(from: string, to: string): number {
-  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 }

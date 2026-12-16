@@ -56,6 +56,9 @@ export function panelBookingView(b: Booking, trust?: Map<string, CustomerTrust>)
     price: b.price,
     blockReason: b.blockReason,
     recurringBookingId: b.recurringBookingId,
+    /** Qué fecha del turno fijo es, y si el encargado la movió (null y false si no es de un turno fijo). */
+    occurrenceDate: b.occurrenceDate,
+    moved: b.recurringBookingId !== null && b.occurrenceMoved,
     customerTier: b.customerTier,
     approvedAt: b.approvedAt?.toISOString() ?? null,
     /** Hora real en que empezaron a jugar (null si el encargado no marcó "Empezó"). */
