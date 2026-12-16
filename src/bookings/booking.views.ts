@@ -55,6 +55,8 @@ export function panelBookingView(b: Booking, trust?: Map<string, CustomerTrust>)
     code: b.code,
     price: b.price,
     blockReason: b.blockReason,
+    /** Bloqueo cargado con "Bloquear varios": se puede quitar con todo su grupo. */
+    blockGroupId: b.blockGroupId,
     recurringBookingId: b.recurringBookingId,
     customerTier: b.customerTier,
     approvedAt: b.approvedAt?.toISOString() ?? null,

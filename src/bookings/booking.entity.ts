@@ -75,6 +75,10 @@ export class Booking extends BaseEntity {
   @Column({ type: 'varchar', nullable: true })
   blockReason!: string | null;
 
+  /** Bloqueos cargados juntos ("Bloquear varios": varias canchas o días). Se quitan todos de una vez. */
+  @Column({ type: 'uuid', nullable: true })
+  blockGroupId!: string | null;
+
   @Column({ type: 'uuid', nullable: true })
   recurringBookingId!: string | null;
 
