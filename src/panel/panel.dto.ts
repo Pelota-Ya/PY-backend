@@ -52,6 +52,20 @@ export class StartBookingDto {
   startedAt?: string;
 }
 
+/** Cambiar día, hora, duración o cancha de un turno sin cancelarlo. */
+export class MoveBookingDto {
+  @IsUUID('4', { message: 'Cancha inválida.' })
+  courtId!: string;
+
+  @IsISO8601({ strict: true })
+  @Matches(tz, { message: 'El horario tiene que incluir la zona horaria.' })
+  startsAt!: string;
+
+  @IsISO8601({ strict: true })
+  @Matches(tz, { message: 'El horario tiene que incluir la zona horaria.' })
+  endsAt!: string;
+}
+
 export class CreateManualBookingDto {
   @IsIn(['booking', 'block'])
   kind!: 'booking' | 'block';
