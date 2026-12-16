@@ -101,7 +101,8 @@ export class AdminAuthController {
   @Public()
   @Post('logout')
   @HttpCode(204)
-  logout(@Res({ passthrough: true }) res: Response) {
+  async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    await this.auth.revokeSession(req.cookies?.[ADMIN_SESSION_COOKIE]);
     clearSession(res, ADMIN_SESSION_COOKIE);
     res.clearCookie(ADMIN_2FA_COOKIE, pendingCookie());
   }
