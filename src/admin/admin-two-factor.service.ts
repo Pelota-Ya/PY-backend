@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { InjectDataSource } from '@nestjs/typeorm';
@@ -182,6 +183,7 @@ export class AdminTwoFactorService {
     const { sessionVersion } = await this.users.findOneByOrFail({ id: user.id });
     const token = await this.jwt.signAsync({ sub: user.id, sv: sessionVersion } satisfies SessionPayload, {
       audience: ADMIN_AUDIENCE,
+      jwtid: randomUUID(),
       expiresIn: `${ADMIN_SESSION_HOURS}h`,
     });
     res.clearCookie(ADMIN_2FA_COOKIE, pendingCookie());

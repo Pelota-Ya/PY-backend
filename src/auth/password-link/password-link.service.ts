@@ -5,7 +5,7 @@ import { audit } from '@/admin/admin-audit.entity';
 import { ApiError } from '@/common/api-error';
 import { ClubMember } from '@/clubs/club-member.entity';
 import { User } from '@/users/user.entity';
-import { BCRYPT_ROUNDS } from '../auth.service';
+import { BCRYPT_ROUNDS, clearLoginFailures } from '../auth.service';
 import { hashLinkToken, isLinkTokenShaped, newLinkToken } from './password-link';
 
 /** Vencido, ya usado, anulado por uno nuevo o inventado: el mismo error, sin decir cuál. */
@@ -76,6 +76,7 @@ export class PasswordLinkService {
           sessionVersion: () => 'session_version + 1',
         },
       );
+      await clearLoginFailures(em, user.email);
       return em.findOneByOrFail(User, { id: user.id });
     });
   }

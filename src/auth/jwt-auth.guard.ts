@@ -13,6 +13,7 @@ import {
   type SessionPayload,
 } from './auth.types';
 import { IS_ADMIN_AREA, IS_PUBLIC } from './decorators';
+import { RevokedSession } from './revoked-session.entity';
 
 const unauthorized = () => new ApiError(HttpStatus.UNAUTHORIZED, 'UNAUTHORIZED', 'Iniciá sesión para continuar.');
 
@@ -26,6 +27,7 @@ export class JwtAuthGuard implements CanActivate {
     private readonly reflector: Reflector,
     private readonly jwt: JwtService,
     @InjectRepository(User) private readonly users: Repository<User>,
+    @InjectRepository(RevokedSession) private readonly revoked: Repository<RevokedSession>,
   ) {}
 
   async canActivate(ctx: ExecutionContext): Promise<boolean> {
@@ -41,6 +43,8 @@ export class JwtAuthGuard implements CanActivate {
       throw unauthorized();
     }
     if (payload.aud !== (admin ? ADMIN_AUDIENCE : undefined)) throw unauthorized();
+    // Cerrada con "Cerrar sesión". Sin id no se podría anular: esas (anteriores a este control) tampoco valen.
+    if (!payload.jti || (await this.revoked.existsBy({ id: payload.jti }))) throw unauthorized();
     const user = await this.users.findOneBy({ id: payload.sub, active: true });
     if (!user || (admin && !user.platformRole)) throw unauthorized();
     // Cambiar la contraseña o "Cerrar todas las sesiones" sube la versión: las sesiones emitidas antes dejan de valer.
