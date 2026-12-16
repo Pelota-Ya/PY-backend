@@ -454,5 +454,22 @@ describe('Freno al acaparamiento (Postgres)', () => {
       await reloadClub();
       expect((await burst.alerts(club, new Date())).burst).toBeNull();
     });
+
+    it('"desde las…" es la hora de la primera reserva que cuenta, no el inicio de la ventana', async () => {
+      // "Está todo bien" recién apretado (las reservas de los tests anteriores no cuentan) y reservas un rato después.
+      const ackAt = new Date();
+      await ds
+        .getRepository(Club)
+        .update({ id: club.id }, { burstThreshold: 2, burstWindowMinutes: 240, burstAckAt: ackAt });
+      await reloadClub();
+
+      await new Promise((r) => setTimeout(r, 50));
+      for (const h of [21, 22]) await book(newPhone(), at('2026-12-07', h));
+      const alert = (await burst.alerts(club, new Date())).burst;
+
+      expect(alert?.count).toBe(2);
+      expect(alert?.since.getTime()).toBeGreaterThan(ackAt.getTime());
+      expect(alert?.since.toISOString()).toBe(alert?.bookings[0].createdAt.toISOString());
+    });
   });
 });

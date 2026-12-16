@@ -49,8 +49,11 @@ export class BurstAlertService {
       }),
     ]);
 
+    // El aviso dice "desde las HH:MM": la hora de la primera reserva que cuenta, no el inicio de la ventana.
     const burst: BurstAlert | null =
-      recent.length >= club.burstThreshold ? { count: recent.length, since, bookings: recent } : null;
+      recent.length >= club.burstThreshold
+        ? { count: recent.length, since: recent[0].createdAt, bookings: recent }
+        : null;
     return { burst, pendingApprovals, nextPendingAt: nextPending[0]?.startsAt ?? null };
   }
 
