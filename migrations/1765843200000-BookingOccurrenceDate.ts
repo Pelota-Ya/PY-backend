@@ -5,8 +5,8 @@ import type { MigrationInterface, QueryRunner } from 'typeorm';
  * puede mover una sola fecha de hora o de cancha sin que el job vuelva a agendar la original.
  * `occurrence_moved`: el encargado la cambió a mano; editar el turno fijo no la toca.
  */
-export class BookingOccurrenceDate1765756800000 implements MigrationInterface {
-  name = 'BookingOccurrenceDate1765756800000';
+export class BookingOccurrenceDate1765843200000 implements MigrationInterface {
+  name = 'BookingOccurrenceDate1765843200000';
 
   async up(q: QueryRunner) {
     await q.query(`ALTER TABLE bookings ADD COLUMN occurrence_date date NULL`);
