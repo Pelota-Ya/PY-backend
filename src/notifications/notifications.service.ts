@@ -24,6 +24,9 @@ interface Row {
   startsAt: Date;
 }
 
+/** Esperan una decisión del club: siguen en la campana hasta que se resuelven (sin los 7 días, sin quitar ni eliminar). */
+const TO_SOLVE = `ARRAY['pending_approval', 'recurring_conflict', 'recurring_request']`;
+
 /**
  * Cada reserva web da una sola notificación, con su último estado. Lo que hace el club no se notifica.
  * Las fechas van truncadas a milisegundos: es lo que conoce el panel, y con los microsegundos de Postgres la última
@@ -39,7 +42,8 @@ const LIST_SQL = `
       END AS type,
       b.created_at AS at, b.submitted_name, b.customer_id, NULL AS label, b.court_id, b.starts_at
     FROM bookings b
-    WHERE b.club_id = $1 AND b.source = 'web' AND b.status <> 'cancelled' AND b.created_at > $3
+    WHERE b.club_id = $1 AND b.source = 'web' AND b.status <> 'cancelled'
+      AND (b.created_at > $3 OR b.status = 'pending_approval' OR (b.recurring_request = 'pending' AND b.starts_at > $4))
     UNION ALL
     SELECT b.id || ':cancelled',
       CASE WHEN b.cancelled_by = 'customer' THEN 'customer_cancelled' ELSE 'approval_expired' END,
@@ -50,18 +54,20 @@ const LIST_SQL = `
     UNION ALL
     SELECT rc.id || ':conflict', 'recurring_conflict', rc.created_at, NULL, r.customer_id, r.label, r.court_id, rc.starts_at
     FROM recurring_conflicts rc JOIN recurring_bookings r ON r.id = rc.recurring_booking_id
-    WHERE rc.club_id = $1 AND NOT rc.resolved AND rc.starts_at > $4 AND rc.created_at > $3
+    WHERE rc.club_id = $1 AND NOT rc.resolved AND rc.starts_at > $4
   )
   SELECT e.key, e.type, date_trunc('milliseconds', e.at) AS at,
     COALESCE(e.submitted_name, e.label, cu.name) AS "customerName", c.name AS "courtName", e.starts_at AS "startsAt"
   FROM events e
   JOIN courts c ON c.id = e.court_id
   LEFT JOIN customers cu ON cu.id = e.customer_id
-  WHERE ($5::timestamptz IS NULL OR date_trunc('milliseconds', e.at) > $5)
+  WHERE e.type = ANY(${TO_SOLVE}) OR (
+    ($5::timestamptz IS NULL OR date_trunc('milliseconds', e.at) > $5)
     AND NOT EXISTS (SELECT 1 FROM notification_dismissals d WHERE d.member_id = $2 AND d.key = e.key)
+  )
   ORDER BY
-    COALESCE(array_position(ARRAY['pending_approval', 'recurring_conflict', 'recurring_request'], e.type), 4),
-    CASE WHEN e.type IN ('pending_approval', 'recurring_conflict', 'recurring_request') THEN e.starts_at END,
+    COALESCE(array_position(${TO_SOLVE}, e.type), 4),
+    CASE WHEN e.type = ANY(${TO_SOLVE}) THEN e.starts_at END,
     e.at DESC, e.key
   LIMIT ${MAX_NOTIFICATIONS}`;
 
@@ -91,8 +97,9 @@ export class NotificationsService {
     );
   }
 
-  // shortcut: compara por fecha, así que también quita las que no entraron en las 50 (o una que se estaba guardando en
-  // ese instante); siguen en la Agenda. Si un club pasa de 50 por semana, recibir las claves mostradas.
+  // shortcut: compara por fecha, así que también quita las novedades que no entraron en las 50 (o una que se estaba
+  // guardando en ese instante). Lo que hay que resolver no se elimina. Si un club pasa de 50 por semana, recibir las
+  // claves mostradas.
   async clear(member: ClubMember, until: Date, now = new Date()) {
     await this.ds.query(
       `UPDATE club_members SET notifications_cleared_at = GREATEST(notifications_cleared_at, LEAST($2::timestamptz, $3::timestamptz)) WHERE id = $1`,
