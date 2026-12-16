@@ -15,9 +15,12 @@ import { Court } from '@/courts/court.entity';
 import { PriceRule } from '@/courts/price-rule.entity';
 import { Customer } from '@/customers/customer.entity';
 import { RecurringBooking } from '@/recurring-bookings/recurring-booking.entity';
+import { PanelBookingViewsService } from '@/bookings/panel-booking-views.service';
+import { User } from '@/users/user.entity';
 
 const TZ = 'America/Argentina/Buenos_Aires';
 const SLUGS = ['test-int-booking-move', 'test-int-booking-move-otro'];
+const EMAIL = 'lucia@test-int-booking-move.test';
 
 describe('Cambiar un turno desde el panel', () => {
   let app: INestApplication;
@@ -29,6 +32,7 @@ describe('Cambiar un turno desde el panel', () => {
   let c2: Court;
   let closed: Court;
   let customer: Customer;
+  let staff: User;
   // "Ahora" fijo: lunes 30/11/2026 20:00. C1 abre de 9 a 23: $30.000 hasta las 18 y $40.000 después.
   const now = new Date('2026-11-30T20:00:00-03:00');
   const at = (date: string, hour: number) => localToInstant(date, hour * 60, TZ);
@@ -52,6 +56,7 @@ describe('Cambiar un turno desde el panel', () => {
   const move = (b: Booking, courtId: string, date: string, hour: number, minutes = 60, when = now) =>
     mover.move(
       club,
+      staff.id,
       b.id,
       { courtId, startsAt: at(date, hour), endsAt: new Date(at(date, hour).getTime() + minutes * 60_000) },
       when,
@@ -91,6 +96,8 @@ describe('Cambiar un turno desde el panel', () => {
     customer = await ds
       .getRepository(Customer)
       .save({ clubId: club.id, name: 'Juan Mover', phoneE164: '+5491164000123' });
+    await ds.getRepository(User).delete({ email: EMAIL });
+    staff = await ds.getRepository(User).save({ email: EMAIL, name: 'Lucía', passwordHash: null });
   });
 
   afterEach(async () => {
@@ -100,6 +107,7 @@ describe('Cambiar un turno desde el panel', () => {
 
   afterAll(async () => {
     for (const slug of SLUGS) await ds.getRepository(Club).delete({ slug });
+    await ds.getRepository(User).delete({ email: EMAIL });
     await app.close();
   });
 
@@ -111,6 +119,20 @@ describe('Cambiar un turno desde el panel', () => {
     expect(moved.startsAt.toISOString()).toBe(at(THU, 22).toISOString());
     expect(moved.price).toBe(45000);
     expect(await ds.getRepository(Booking).countBy({ clubId: club.id })).toBe(1);
+  });
+
+  it('guarda quién lo cambió y cuándo, y el panel lo muestra con su nombre', async () => {
+    const b = await booking();
+    expect((await app.get(PanelBookingViewsService).of(club, [b]))[0].lastMove).toBeNull();
+    const moved = await move(b, c1.id, THU, 21);
+    expect(moved).toMatchObject({ movedByUserId: staff.id, movedAt: now });
+    const [view] = await app.get(PanelBookingViewsService).of(club, [moved]);
+    expect(view.lastMove).toEqual({ at: now.toISOString(), byName: 'Lucía' });
+  });
+
+  it('sin cambios no cuenta como cambio', async () => {
+    const b = await booking();
+    expect((await move(b, c1.id, TUE, 20)).movedAt).toBeNull();
   });
 
   it('de las 20 a las 10 baja al precio de la mañana', async () => {
@@ -227,7 +249,7 @@ describe('Cambiar un turno desde el panel', () => {
       .save({ clubId: other.id, name: 'Ajena', sportCode: 'futbol5', slotMinutes: 60 });
     await rejects(move(b, foreign.id, THU, 20), 'NOT_FOUND', 404);
     await expect(
-      mover.move(other, b.id, { courtId: c1.id, startsAt: at(THU, 20), endsAt: at(THU, 21) }, now),
+      mover.move(other, staff.id, b.id, { courtId: c1.id, startsAt: at(THU, 20), endsAt: at(THU, 21) }, now),
     ).rejects.toMatchObject({ response: { code: 'NOT_FOUND', statusCode: 404 } });
   });
 

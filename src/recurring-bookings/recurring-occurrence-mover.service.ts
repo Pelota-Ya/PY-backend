@@ -29,7 +29,7 @@ export class RecurringOccurrenceMoverService {
     private readonly recurring: RecurringBookingsService,
   ) {}
 
-  async move(club: Club, id: string, date: string, dto: MoveDateDto, now = new Date()) {
+  async move(club: Club, userId: string | null, id: string, date: string, dto: MoveDateDto, now = new Date()) {
     const tz = club.timezone;
     await occurrenceTransaction(this.ds, async (em) => {
       const { rule, occ, row } = await lockOccurrence(em, club, id, date, now);
@@ -77,7 +77,16 @@ export class RecurringOccurrenceMoverService {
         startsAt.getTime() === occ.startsAt.getTime() &&
         endsAt.getTime() === occ.endsAt.getTime()
       );
-      const slot = { courtId, startsAt, endsAt, price, occurrenceMoved };
+      // Agendar antes de tiempo una fecha en su horario de siempre no es un cambio: solo si quedó distinta.
+      const changed = row !== null || occurrenceMoved;
+      const slot = {
+        courtId,
+        startsAt,
+        endsAt,
+        price,
+        occurrenceMoved,
+        ...(changed && { movedAt: now, movedByUserId: userId }),
+      };
       if (row) {
         await em.update(Booking, { id: row.id }, slot);
       } else {

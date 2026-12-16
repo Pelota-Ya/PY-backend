@@ -102,6 +102,14 @@ export class Booking extends BaseEntity {
   @Column({ type: 'uuid', nullable: true })
   createdByUserId!: string | null;
 
+  /** Último cambio de día, hora o cancha desde el panel ("Cambiar día, hora o cancha" o "Cambiar solo esta fecha"). */
+  @Column({ type: 'timestamptz', nullable: true })
+  movedAt!: Date | null;
+
+  /** Quién hizo ese cambio. null si nunca se cambió o si se borró el usuario. */
+  @Column({ type: 'uuid', nullable: true })
+  movedByUserId!: string | null;
+
   /** Solo reservas web. Lo usan la marca "Nuevo" de la agenda y la alerta de ráfaga. */
   @Column({ type: 'varchar', nullable: true })
   customerTier!: CustomerTierSnapshot | null;

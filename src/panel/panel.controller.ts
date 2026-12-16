@@ -64,10 +64,11 @@ export class PanelController {
   async moveBooking(
     @Param('clubId', ParseUUIDPipe) clubId: string,
     @Param('bookingId', ParseUUIDPipe) bookingId: string,
+    @CurrentUser() user: User,
     @Body() dto: MoveBookingDto,
   ) {
     const club = await this.clubs.getById(clubId);
-    const b = await this.mover.move(club, bookingId, {
+    const b = await this.mover.move(club, user.id, bookingId, {
       courtId: dto.courtId,
       startsAt: new Date(dto.startsAt),
       endsAt: new Date(dto.endsAt),
