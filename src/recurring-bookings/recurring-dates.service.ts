@@ -86,7 +86,7 @@ export class RecurringDatesService {
       lock: { mode: 'pessimistic_write' },
     });
     if (!court?.active) throw courtInactive();
-    const clashes = await findDateClashes(em, club.id, slot.courtId, slot, date, club.timezone, id);
+    const clashes = await findDateClashes(em, club.id, slot.courtId, slot, club.timezone, now, id);
     if (clashes.length > 0) throw clashError(clashes, club.timezone);
 
     const price = rule.price ?? (await this.availability.priceAt(club, slot.courtId, slot.startsAt)) ?? row.price;

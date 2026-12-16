@@ -1,5 +1,5 @@
-import { type EntityManager, In, LessThan, MoreThan, MoreThanOrEqual, Not } from 'typeorm';
-import { addLocalDays, localToInstant } from '@/availability/core/local-time';
+import { type EntityManager, In, LessThan, MoreThan, MoreThanOrEqual } from 'typeorm';
+import { addLocalDays, daysBetween, instantToLocalDate, localToInstant } from '@/availability/core/local-time';
 import { ACTIVE_STATUSES, Booking } from '@/bookings/booking.entity';
 import { bookingClashes, type Clash, rulesOverlap } from './core/clashes';
 import { occurrencesBetween, type RecurringRule } from './occurrences';
@@ -73,20 +73,57 @@ export async function findClashes(
 }
 
 /**
+ * Fechas de turnos fijos que todavía no se agendaron y se pisan con alguno de esos horarios. El job agenda 4 semanas
+ * adelante: más allá no hay reserva guardada y la constraint no puede ver el choque. Una fecha que el club salteó o
+ * movió deja libre su horario de siempre, y una que ya empezó no se va a agendar.
+ */
+export async function findUnscheduledDates(
+  em: EntityManager,
+  clubId: string,
+  slots: { courtId: string; startsAt: Date; endsAt: Date }[],
+  tz: string,
+  now: Date,
+): Promise<{ rule: RecurringBooking; date: string }[]> {
+  if (slots.length === 0) return [];
+  const rules = await em.find(RecurringBooking, {
+    where: { clubId, courtId: In([...new Set(slots.map((s) => s.courtId))]), active: true },
+    relations: { customer: true },
+    order: { dayOfWeek: 'ASC', startMinute: 'ASC' },
+  });
+  const first = slots.reduce((min, s) => (s.startsAt < min ? s.startsAt : min), slots[0].startsAt);
+  const last = slots.reduce((max, s) => (s.endsAt > max ? s.endsAt : max), slots[0].endsAt);
+  // Desde un día antes, por los turnos que cruzan la medianoche.
+  const from = addLocalDays(instantToLocalDate(first, tz), -1);
+  const days = daysBetween(from, instantToLocalDate(last, tz)) + 1;
+  const hits = rules.flatMap((rule) => {
+    const own = slots.filter((s) => s.courtId === rule.courtId);
+    return occurrencesBetween(rule, from, days, tz)
+      .filter((o) => o.startsAt > now && own.some((s) => o.startsAt < s.endsAt && s.startsAt < o.endsAt))
+      .map((o) => ({ rule, date: o.date }));
+  });
+  if (hits.length === 0) return [];
+  const saved = await em.find(Booking, {
+    where: { recurringBookingId: In(hits.map((x) => x.rule.id)), occurrenceDate: In(hits.map((x) => x.date)) },
+    select: { id: true, recurringBookingId: true, occurrenceDate: true },
+  });
+  const savedKeys = new Set(saved.map((b) => `${b.recurringBookingId} ${b.occurrenceDate}`));
+  return hits.filter((x) => !savedKeys.has(`${x.rule.id} ${x.date}`));
+}
+
+/**
  * Lo que ocupa esa cancha en un horario puntual, para una sola fecha de un turno fijo (moverla, volver a agendarla o
- * mostrarla en la vista previa). De los otros turnos fijos cuentan sus reservas ya agendadas y las fechas que todavía
- * no se agendaron; una fecha que el club salteó o movió deja libre su horario de siempre.
+ * mostrarla en la vista previa): reservas y bloqueos, y las fechas de otros turnos fijos que todavía no se agendaron.
  */
 export async function findDateClashes(
   em: EntityManager,
   clubId: string,
   courtId: string,
   slot: { startsAt: Date; endsAt: Date },
-  date: string,
   tz: string,
+  now: Date,
   ignoreRecurringId: string,
 ): Promise<Clash[]> {
-  const [bookings, rules] = await Promise.all([
+  const [bookings, unscheduled] = await Promise.all([
     em.find(Booking, {
       where: {
         clubId,
@@ -98,32 +135,15 @@ export async function findDateClashes(
       relations: { customer: true },
       order: { startsAt: 'ASC' },
     }),
-    em.find(RecurringBooking, {
-      where: { clubId, courtId, active: true, id: Not(ignoreRecurringId) },
-      relations: { customer: true },
-    }),
+    findUnscheduledDates(em, clubId, [{ courtId, startsAt: slot.startsAt, endsAt: slot.endsAt }], tz, now),
   ]);
-  // Un día antes y uno después, por los turnos que cruzan la medianoche.
-  const hits = rules.flatMap((r) =>
-    occurrencesBetween(r, addLocalDays(date, -1), 3, tz)
-      .filter((o) => o.startsAt < slot.endsAt && slot.startsAt < o.endsAt)
-      .map((o) => ({ rule: r, date: o.date })),
-  );
-  const saved = hits.length
-    ? await em.find(Booking, {
-        where: hits.map((x) => ({ recurringBookingId: x.rule.id, occurrenceDate: x.date })),
-        select: { id: true, recurringBookingId: true, occurrenceDate: true },
-      })
-    : [];
   return [
     ...bookings.filter((b) => b.recurringBookingId !== ignoreRecurringId).map(bookingClash),
-    ...hits
-      .filter((x) => !saved.some((b) => b.recurringBookingId === x.rule.id && b.occurrenceDate === x.date))
-      .map((x) => ruleClash(x.rule)),
+    ...unscheduled.filter((x) => x.rule.id !== ignoreRecurringId).map((x) => ruleClash(x.rule)),
   ];
 }
 
-const ruleClash = (r: RecurringBooking): Clash => ({
+export const ruleClash = (r: RecurringBooking): Clash => ({
   type: 'recurring',
   recurringBookingId: r.id,
   dayOfWeek: r.dayOfWeek,
