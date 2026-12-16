@@ -242,7 +242,7 @@ describe('Freno al acaparamiento (Postgres)', () => {
       );
       expect(publicBookingView(booking).customerName).toBe('Impostor');
       expect(booking.customer?.name).toBe('Juan Real');
-      expect(panelBookingView(booking).nameMismatch).toBe(true);
+      expect(panelBookingView(booking, new Map(), new Map()).nameMismatch).toBe(true);
     });
   });
 
