@@ -12,6 +12,8 @@ import { RecurringDatesService } from '@/recurring-bookings/recurring-dates.serv
 import { RecurringEditorService } from '@/recurring-bookings/recurring-editor.service';
 import { RecurringOccurrenceMoverService } from '@/recurring-bookings/recurring-occurrence-mover.service';
 import { RecurringPreviewService } from '@/recurring-bookings/recurring-preview.service';
+import { CurrentUser } from '@/auth/decorators';
+import { User } from '@/users/user.entity';
 
 /** Turnos fijos del club. Los maneja cualquier encargado (dueño o staff): es operación diaria, como la agenda. */
 @UseGuards(ClubAccessGuard)
@@ -40,9 +42,10 @@ export class PanelRecurringController {
   async update(
     @Param('clubId', ParseUUIDPipe) clubId: string,
     @Param('recurringId', ParseUUIDPipe) recurringId: string,
+    @CurrentUser() user: User,
     @Body() dto: UpdateRecurringBookingDto,
   ) {
-    return this.editor.update(await this.clubs.getById(clubId), recurringId, dto);
+    return this.editor.update(await this.clubs.getById(clubId), user.id, recurringId, dto);
   }
 
   /** Cómo quedarían las próximas fechas con esa edición, y si se puede guardar. No guarda nada. */
@@ -61,9 +64,10 @@ export class PanelRecurringController {
     @Param('clubId', ParseUUIDPipe) clubId: string,
     @Param('recurringId', ParseUUIDPipe) recurringId: string,
     @Param('date') date: string,
+    @CurrentUser() user: User,
     @Body() dto: MoveDateDto,
   ) {
-    return this.mover.move(await this.clubs.getById(clubId), recurringId, date, dto);
+    return this.mover.move(await this.clubs.getById(clubId), user.id, recurringId, date, dto);
   }
 
   @Post('recurring-bookings/:recurringId/end')

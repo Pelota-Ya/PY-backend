@@ -36,7 +36,7 @@ export class RecurringEditorService {
     private readonly recurring: RecurringBookingsService,
   ) {}
 
-  async update(club: Club, id: string, dto: UpdateRecurringBookingDto, now = new Date()) {
+  async update(club: Club, userId: string | null, id: string, dto: UpdateRecurringBookingDto, now = new Date()) {
     let movesDates = false;
     let cancelledCount = 0;
     // Si el cambio empieza más adelante, el turno fijo se parte: este sigue hasta entonces y `savedId` es el nuevo.
@@ -139,6 +139,8 @@ export class RecurringEditorService {
               startsAt,
               endsAt,
               ...(movesDates && { occurrenceMoved: false }),
+              // Quedó en otro horario: cuenta como un cambio de ese turno ("Cambiado" en la agenda).
+              ...(moved && { movedAt: now, movedByUserId: userId }),
               ...(active && { customerId }),
               ...(active &&
                 repriced && {

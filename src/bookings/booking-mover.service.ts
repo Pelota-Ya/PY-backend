@@ -35,7 +35,7 @@ export class BookingMoverService {
     private readonly availability: AvailabilityService,
   ) {}
 
-  async move(club: Club, bookingId: string, input: MoveBookingInput, now = new Date()) {
+  async move(club: Club, userId: string | null, bookingId: string, input: MoveBookingInput, now = new Date()) {
     const minutes = (input.endsAt.getTime() - input.startsAt.getTime()) / 60_000;
     if (minutes <= 0 || minutes % 15 !== 0 || minutes > 24 * 60)
       throw error(
@@ -108,7 +108,14 @@ export class BookingMoverService {
       await em.update(
         Booking,
         { id: b.id },
-        { courtId: court.id, startsAt: input.startsAt, endsAt: input.endsAt, price },
+        {
+          courtId: court.id,
+          startsAt: input.startsAt,
+          endsAt: input.endsAt,
+          price,
+          movedAt: now,
+          movedByUserId: userId,
+        },
       );
     });
     return this.ds.getRepository(Booking).findOneOrFail({ where: { id: bookingId }, relations: { customer: true } });

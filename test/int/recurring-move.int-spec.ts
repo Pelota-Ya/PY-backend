@@ -173,6 +173,10 @@ describe('Panel: mover una fecha y editar desde una fecha', () => {
       expect(after.map((b) => b.startsAt.toISOString())).toEqual(before.map((b) => b.startsAt.toISOString()));
       // Toma el precio de la cancha nueva.
       expect(after.find((b) => b.occurrenceDate === week(1))!.price).toBe(40000);
+      // Queda quién la cambió (el encargado logueado); las otras fechas no.
+      const staff = await ds.getRepository(User).findOneByOrFail({ email: EMAIL });
+      expect(after.find((b) => b.occurrenceDate === week(1))).toMatchObject({ movedByUserId: staff.id });
+      expect(after.find((b) => b.occurrenceDate === first)!.movedAt).toBeNull();
     });
 
     it('devolverla a su horario le saca la marca de movida', async () => {
@@ -228,6 +232,24 @@ describe('Panel: mover una fecha y editar desde una fecha', () => {
       expect((await move(rule.id, first, { startMinute: h(18) })).body.code).toBe('DATE_SKIPPED');
       const back = await post(`${rule.id}/unskip`, { date: first });
       expect(dateOf(back.body, first)).toMatchObject({ status: 'booked', startsAt: at(first, h(19)), moved: true });
+    });
+
+    it('quién la cambió: sin cambios no marca, agendar en su horario de siempre tampoco, editar el fijo sí', async () => {
+      const staff = await ds.getRepository(User).findOneByOrFail({ email: EMAIL });
+      const rule = await create();
+      const row = async (date: string) =>
+        ds.getRepository(Booking).findOneBy({ recurringBookingId: rule.id, occurrenceDate: date });
+      // Una agendada, "cambiada" a su mismo horario.
+      expect((await move(rule.id, first, { startMinute: h(21) })).status).toBe(201);
+      expect((await row(first))!.movedAt).toBeNull();
+      // Una lejana que el job todavía no agendó, en su horario de siempre: se agenda sin marcar cambio.
+      expect(await row(week(8))).toBeNull();
+      expect((await move(rule.id, week(8), {})).status).toBe(201);
+      expect((await row(week(8)))!.movedAt).toBeNull();
+      // Editar el turno fijo conserva las fechas con otro largo (o en otra cancha): quedan con quién lo hizo.
+      expect((await patch(rule.id, { durationMinutes: 120 })).status).toBe(200);
+      expect(await row(week(1))).toMatchObject({ movedByUserId: staff.id });
+      expect((await row(week(1)))!.movedAt).not.toBeNull();
     });
 
     it('editar el turno fijo no pisa la fecha movida, pero le cambia el cliente', async () => {
