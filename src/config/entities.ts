@@ -1,6 +1,7 @@
 import { AdminAudit } from '@/admin/admin-audit.entity';
 import { LoginFailure } from '@/auth/login-failure.entity';
 import { RevokedSession } from '@/auth/revoked-session.entity';
+import { ClubPayment } from '@/billing/club-payment.entity';
 import { Booking } from '@/bookings/booking.entity';
 import { Club } from '@/clubs/club.entity';
 import { ClubMember } from '@/clubs/club-member.entity';
@@ -37,4 +38,5 @@ export const ENTITIES = [
   RevokedSession,
   LoginFailure,
   VisitEvent,
+  ClubPayment,
 ];
