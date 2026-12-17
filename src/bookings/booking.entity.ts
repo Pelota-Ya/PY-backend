@@ -99,6 +99,10 @@ export class Booking extends BaseEntity {
   @Column({ type: 'varchar', nullable: true })
   cancelledBy!: 'customer' | 'club' | 'system' | null;
 
+  /** Qué encargado la canceló o rechazó. null si no fue el club, si es de antes de que se guardara o si se borró el usuario. */
+  @Column({ type: 'uuid', nullable: true })
+  cancelledByUserId!: string | null;
+
   @Column({ type: 'uuid', nullable: true })
   createdByUserId!: string | null;
 

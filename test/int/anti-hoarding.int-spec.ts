@@ -5,7 +5,7 @@
 import 'dotenv/config';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { DataSource } from 'typeorm';
+import { DataSource, In } from 'typeorm';
 import { AppModule } from '@/app.module';
 import { localToInstant } from '@/availability/core/local-time';
 import { Booking } from '@/bookings/booking.entity';
@@ -343,7 +343,10 @@ describe('Freno al acaparamiento (Postgres)', () => {
 
       const startsAt = at('2026-12-06', 11);
       const r = await book(newPhone(), startsAt);
-      expect((await outcomes.reject(club, r.booking.id, now)).status).toBe('cancelled');
+      expect(await outcomes.reject(club, approverId, r.booking.id, now)).toMatchObject({
+        status: 'cancelled',
+        cancelledByUserId: approverId,
+      });
       // El jugador no ve "Cancelaste": ve que la canceló el club.
       expect(publicBookingView(await publicBookings.findByToken(r.manageToken, now)).cancelledBy).toBe('club');
       await expect(book(newPhone(), startsAt)).resolves.toBeDefined();
@@ -431,10 +434,14 @@ describe('Freno al acaparamiento (Postgres)', () => {
 
       const foreign = await book(newPhone(), at('2026-12-07', 15), otherClub, otherCourt.id);
       // Mismo "ahora" fijo que las reservas: con el reloj real, el 7/12 a las 15 ya pasó y no se cancela.
-      const r = await burst.cancelBatch(club, [...ids, foreign.booking.id], now);
+      const r = await burst.cancelBatch(club, approverId, [...ids, foreign.booking.id], now);
       expect(r.cancelled).toBe(3);
       const repo = ds.getRepository(Booking);
-      expect((await repo.findOneByOrFail({ id: foreign.booking.id })).status).toBe('confirmed');
+      expect(await repo.countBy({ id: In(ids), cancelledByUserId: approverId })).toBe(3);
+      expect(await repo.findOneByOrFail({ id: foreign.booking.id })).toMatchObject({
+        status: 'confirmed',
+        cancelledByUserId: null,
+      });
       expect((await burst.alerts(club, new Date())).burst).toBeNull();
 
       for (const h of [18, 19, 20]) await book(newPhone(), at('2026-12-07', h));

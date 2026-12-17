@@ -1,16 +1,17 @@
 import { instantToLocalDate } from '@/availability/core/local-time';
 import type { Booking } from '@/bookings/booking.entity';
+import type { Occurrence } from './occurrences';
 import type { RecurringBooking } from './recurring-booking.entity';
 import type { RecurringConflict } from './recurring-conflict.entity';
 
-/** Próxima fecha de un turno fijo: agendada, salteada por el club o sin agendar porque chocaba. */
+/** Próxima fecha de un turno fijo: agendada, salteada por el club, tapada por un bloqueo o sin agendar porque chocaba. */
 export interface UpcomingDate {
   /** Qué fecha del turno fijo es (AAAA-MM-DD): la que se manda para saltearla o moverla. */
   date: string;
   startsAt: string;
   endsAt: string;
   courtId: string;
-  status: 'booked' | 'skipped' | 'conflict';
+  status: 'booked' | 'skipped' | 'blocked' | 'conflict';
   bookingId: string | null;
   conflictId: string | null;
   /** El encargado cambió solo esta fecha. */
@@ -22,10 +23,13 @@ export function recurringBookingView(
   r: RecurringBooking,
   bookings: Booking[],
   conflicts: RecurringConflict[],
+  /** Fechas sin agendar que tapa un bloqueo. */
+  blocked: Occurrence[],
   tz: string,
 ) {
   // Una fecha que ya tiene reserva no se muestra además como choque (aviso viejo de antes de que se liberara).
   const booked = new Set(bookings.map((b) => b.occurrenceDate));
+  const conflicted = new Set(conflicts.map((c) => instantToLocalDate(c.startsAt, tz)));
   const upcoming: UpcomingDate[] = [
     ...bookings.map((b): UpcomingDate => ({
       date: b.occurrenceDate!,
@@ -47,6 +51,18 @@ export function recurringBookingView(
         status: 'conflict',
         bookingId: null,
         conflictId: c.id,
+        moved: false,
+      })),
+    ...blocked
+      .filter((o) => !conflicted.has(o.date))
+      .map((o): UpcomingDate => ({
+        date: o.date,
+        startsAt: o.startsAt.toISOString(),
+        endsAt: o.endsAt.toISOString(),
+        courtId: r.courtId,
+        status: 'blocked',
+        bookingId: null,
+        conflictId: null,
         moved: false,
       })),
   ].sort((a, b) => a.startsAt.localeCompare(b.startsAt));

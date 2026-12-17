@@ -37,6 +37,7 @@ describe('Panel: volver a agendar una fecha salteada', () => {
   let court: Court;
   let otherRuleId: string;
   let cookie: string;
+  let userId: string;
   // Primera fecha: pasado mañana, para que ninguna fecha del test caiga en el pasado.
   const first = addLocalDays(instantToLocalDate(new Date(), TZ), 2);
   const week2 = addLocalDays(first, 7);
@@ -115,6 +116,7 @@ describe('Panel: volver a agendar una fecha salteada', () => {
 
     const passwordHash = await bcrypt.hash(PASSWORD, 4);
     const user = await ds.getRepository(User).save({ email: EMAIL, name: 'staff', passwordHash });
+    userId = user.id;
     await ds.getRepository(ClubMember).save({ clubId: club.id, userId: user.id, role: 'staff' });
     const r = await http().post('/auth/login').send({ email: EMAIL, password: PASSWORD });
     cookie = (r.headers['set-cookie']?.[0] ?? '').split(';')[0];
@@ -128,6 +130,7 @@ describe('Panel: volver a agendar una fecha salteada', () => {
   it('una fecha agendada que se salteó vuelve a quedar agendada, con su código y el precio de la franja', async () => {
     const rule = await create(h(21));
     expect((await post(`${rule.id}/skip`, { date: week2 })).status).toBe(201);
+    expect(await ds.getRepository(Booking).countBy({ recurringBookingId: rule.id, cancelledByUserId: userId })).toBe(1);
 
     const r = await post(`${rule.id}/unskip`, { date: week2 });
     expect(r.status).toBe(201);
@@ -135,7 +138,13 @@ describe('Panel: volver a agendar una fecha salteada', () => {
     const b = await ds
       .getRepository(Booking)
       .findOneByOrFail({ recurringBookingId: rule.id, startsAt: localToInstant(week2, h(21), TZ) });
-    expect(b).toMatchObject({ status: 'confirmed', cancelledAt: null, cancelledBy: null, price: 30000 });
+    expect(b).toMatchObject({
+      status: 'confirmed',
+      cancelledAt: null,
+      cancelledBy: null,
+      cancelledByUserId: null,
+      price: 30000,
+    });
     expect(b.code).toMatch(/^[A-Z]+-[A-Z0-9]+$/);
   });
 

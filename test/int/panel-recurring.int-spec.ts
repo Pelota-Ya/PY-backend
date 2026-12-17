@@ -9,7 +9,7 @@ import { Test } from '@nestjs/testing';
 import * as bcrypt from 'bcryptjs';
 import cookieParser from 'cookie-parser';
 import request from 'supertest';
-import { DataSource, In } from 'typeorm';
+import { DataSource, In, IsNull } from 'typeorm';
 import { AppModule } from '@/app.module';
 import { addLocalDays, instantToLocalDate, localDayOfWeek, localToInstant } from '@/availability/core/local-time';
 import { Booking } from '@/bookings/booking.entity';
@@ -260,7 +260,9 @@ describe('Panel: turnos fijos', () => {
     // 5 agendadas (el job del test anterior corrió 2 semanas adelante y sumó una), 1 ya salteada.
     expect(r.body.cancelledCount).toBe(4);
     expect(r.body.recurringBooking).toMatchObject({ active: false, endsOn: instantToLocalDate(new Date(), TZ) });
-    expect(await ds.getRepository(Booking).countBy({ recurringBookingId: ruleId, status: 'confirmed' })).toBe(0);
+    const repo = ds.getRepository(Booking);
+    expect(await repo.countBy({ recurringBookingId: ruleId, status: 'confirmed' })).toBe(0);
+    expect(await repo.countBy({ recurringBookingId: ruleId, cancelledByUserId: IsNull() })).toBe(0);
 
     const list = await as('staff').get(`${base()}/recurring-bookings`);
     expect(list.body.map((x: { id: string }) => x.id)).not.toContain(ruleId);

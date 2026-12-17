@@ -57,7 +57,7 @@ export class BurstAlertService {
    * Cancela un lote de reservas WEB futuras del club (lo hace el club: no aplica la política de cancelación).
    * Ignora ids de otros clubes, turnos ya empezados (ensuciarían el historial de asistencia) y lo cargado por el club.
    */
-  async cancelBatch(club: Club, bookingIds: string[], now = new Date()) {
+  async cancelBatch(club: Club, userId: string, bookingIds: string[], now = new Date()) {
     const ids = [...new Set(bookingIds)];
     const r = await this.bookings.update(
       {
@@ -68,7 +68,7 @@ export class BurstAlertService {
         status: In(ACTIVE_STATUSES),
         startsAt: MoreThan(now),
       },
-      { status: 'cancelled', cancelledAt: now, cancelledBy: 'club' },
+      { status: 'cancelled', cancelledAt: now, cancelledBy: 'club', cancelledByUserId: userId },
     );
     return { cancelled: r.affected ?? 0 };
   }

@@ -21,6 +21,9 @@ import { Court } from '@/courts/court.entity';
 import { Customer } from '@/customers/customer.entity';
 import { PriceRule } from '@/courts/price-rule.entity';
 import { RecurringBooking } from '@/recurring-bookings/recurring-booking.entity';
+import { RecurringBookingsService } from '@/recurring-bookings/recurring-bookings.service';
+import { RecurringConflict } from '@/recurring-bookings/recurring-conflict.entity';
+import { RecurringMaterializerService } from '@/recurring-bookings/recurring-materializer.service';
 import { User } from '@/users/user.entity';
 
 const TZ = 'America/Argentina/Buenos_Aires';
@@ -37,6 +40,7 @@ describe('Bloquear varios', () => {
   let c1: Court;
   let c2: Court;
   let customer: Customer;
+  let staffId: string;
   const cookies: Record<string, string> = {};
   // "Ahora" fijo: lunes 30/11/2026 20:00. Las canchas abren todos los días de 9 a 23.
   const now = new Date('2026-11-30T20:00:00-03:00');
@@ -106,6 +110,7 @@ describe('Bloquear varios', () => {
       ['otro-owner', other, 'owner'],
     ] as const) {
       const user = await ds.getRepository(User).save({ email: `${who}${DOMAIN}`, name: who, passwordHash });
+      if (who === 'staff') staffId = user.id;
       await ds.getRepository(ClubMember).save({ clubId: c.id, userId: user.id, role });
       const r = await http()
         .post('/auth/login')
@@ -183,6 +188,48 @@ describe('Bloquear varios', () => {
     await expect(service.create(club, null, range, [turno.id], now)).resolves.toMatchObject({ created: 46 });
   });
 
+  it('un bloqueo de un mes no llena el panel de conflictos, y al quitarlo las fechas se agendan', async () => {
+    // Martes a las 19 y a las 20 en C1 (bloqueada todo enero) y a las 19 en C2 (abierta).
+    const rule = (court: Court, hour: number) =>
+      ds.getRepository(RecurringBooking).save({
+        clubId: club.id,
+        courtId: court.id,
+        customerId: customer.id,
+        label: `${court.name} ${hour}`,
+        dayOfWeek: 2,
+        startMinute: hour * 60,
+        durationMinutes: 60,
+        startsOn: '2027-01-01',
+      });
+    const [a, b, open] = [await rule(c1, 19), await rule(c1, 20), await rule(c2, 19)];
+    const vacaciones = spec({ courtIds: [c1.id], fromDate: '2027-01-01', toDate: '2027-01-31' });
+    const { groupId } = await service.create(club, null, vacaciones, [], now);
+    const job = app.get(RecurringMaterializerService);
+    const panel = app.get(RecurringBookingsService);
+    const conflicts = ds.getRepository(RecurringConflict);
+    const statuses = async (id: string, when: Date) =>
+      (await panel.one(club, id, when)).upcoming.map((u) => `${u.date} ${u.status}`);
+    const jan = ['2027-01-05', '2027-01-12', '2027-01-19', '2027-01-26'];
+
+    // Se ven tapadas desde que se bloquea, antes de que llegue el job.
+    expect(await statuses(a.id, now)).toEqual(jan.map((d) => `${d} blocked`));
+
+    // Un aviso guardado antes de este cambio se va solo; el choque con una reserva real se sigue avisando.
+    await conflicts.save({ clubId: club.id, recurringBookingId: a.id, startsAt: at(jan[1], '19:00') });
+    await put(c2, jan[0], '19:00', '20:00');
+    const night = new Date('2027-01-02T04:00:00-03:00');
+    const first = await job.materialize(night, { clubId: club.id });
+    expect(first).toMatchObject({ created: 3, blocked: 8, failedRules: [] });
+    expect(first.conflicts).toEqual([{ recurringBookingId: open.id, date: jan[0] }]);
+    expect((await conflicts.findBy({ clubId: club.id })).map((c) => c.recurringBookingId)).toEqual([open.id]);
+    expect(await statuses(b.id, night)).toEqual(jan.map((d) => `${d} blocked`));
+    expect((await statuses(open.id, night))[0]).toBe(`${jan[0]} conflict`);
+
+    await service.removeGroup(club, staffId, groupId, night);
+    expect(await job.materialize(night, { clubId: club.id })).toMatchObject({ created: 8, blocked: 0 });
+    expect(await statuses(a.id, night)).toEqual(jan.map((d) => `${d} booked`));
+  });
+
   it('bloquea y cancela los turnos confirmados; la web del jugador ya no ofrece ese día', async () => {
     const turno = await put(c1, SAT, '20:00', '21:00');
     const r = await service.create(club, null, spec(), [turno.id], now);
@@ -243,14 +290,16 @@ describe('Bloquear varios', () => {
 
   it('se quita el grupo entero; los turnos cancelados no vuelven', async () => {
     const turno = await put(c1, SAT, '20:00', '21:00');
-    const r = await service.create(club, null, spec({ toDate: '2026-12-06' }), [turno.id], now);
+    const r = await service.create(club, staffId, spec({ toDate: '2026-12-06' }), [turno.id], now);
     expect(await service.group(club, r.groupId)).toMatchObject({
       reason: 'Lluvia',
       fromDate: SAT,
       toDate: '2026-12-06',
       blocks: 4,
     });
-    expect(await service.removeGroup(club, r.groupId, now)).toEqual({ removed: 4 });
+    expect(await service.removeGroup(club, staffId, r.groupId, now)).toEqual({ removed: 4 });
+    // El turno que tapó el bloqueo y los 4 bloqueos quitados dicen quién fue.
+    expect(await ds.getRepository(Booking).countBy({ clubId: club.id, cancelledByUserId: staffId })).toBe(5);
     expect(await ds.getRepository(Booking).countBy({ clubId: club.id, kind: 'block', status: 'confirmed' })).toBe(0);
     expect(await status(turno.id)).toBe('cancelled');
     await expect(service.group(club, r.groupId)).rejects.toMatchObject({ response: { statusCode: 404 } });
@@ -324,7 +373,7 @@ describe('Bloquear varios', () => {
       at(today, '10:00'),
     );
     expect(r.created).toBe(2);
-    expect(await service.removeGroup(club, r.groupId, at(today, '14:05'))).toEqual({ removed: 2 });
+    expect(await service.removeGroup(club, staffId, r.groupId, at(today, '14:05'))).toEqual({ removed: 2 });
     const rows = await ds
       .getRepository(Booking)
       .find({ where: { blockGroupId: r.groupId }, order: { startsAt: 'ASC' } });

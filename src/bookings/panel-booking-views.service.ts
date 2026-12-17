@@ -7,7 +7,7 @@ import { User } from '@/users/user.entity';
 import type { Booking } from './booking.entity';
 import { panelBookingView } from './booking.views';
 
-/** Reservas como las ve el panel, con el nivel actual de cada cliente (faltazos, bloqueado) y quién las cambió. */
+/** Reservas como las ve el panel, con el nivel actual de cada cliente (faltazos, bloqueado) y quién las cambió o canceló. */
 @Injectable()
 export class PanelBookingViewsService {
   constructor(
@@ -17,10 +17,12 @@ export class PanelBookingViewsService {
 
   async of(club: Club, bookings: Booking[]) {
     const ids = bookings.map((b) => b.customerId).filter((id): id is string => !!id);
-    const movers = [...new Set(bookings.map((b) => b.movedByUserId).filter((id): id is string => !!id))];
+    const userIds = [
+      ...new Set(bookings.flatMap((b) => [b.movedByUserId, b.cancelledByUserId]).filter((id): id is string => !!id)),
+    ];
     const [trust, users] = await Promise.all([
       this.trust.trustOfMany(club.id, ids, new Date()),
-      movers.length ? this.users.find({ where: { id: In(movers) }, select: { id: true, name: true } }) : [],
+      userIds.length ? this.users.find({ where: { id: In(userIds) }, select: { id: true, name: true } }) : [],
     ]);
     const names = new Map(users.map((u) => [u.id, u.name]));
     return bookings.map((b) => panelBookingView(b, trust, names));

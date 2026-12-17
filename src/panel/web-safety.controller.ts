@@ -59,8 +59,12 @@ export class WebSafetyController {
 
   @Post('bookings/cancel-batch')
   @HttpCode(200)
-  async cancelBatch(@Param('clubId', ParseUUIDPipe) clubId: string, @Body() dto: CancelBatchDto) {
-    return this.burst.cancelBatch(await this.clubs.getById(clubId), dto.bookingIds);
+  async cancelBatch(
+    @Param('clubId', ParseUUIDPipe) clubId: string,
+    @CurrentUser() user: User,
+    @Body() dto: CancelBatchDto,
+  ) {
+    return this.burst.cancelBatch(await this.clubs.getById(clubId), user.id, dto.bookingIds);
   }
 
   /**
