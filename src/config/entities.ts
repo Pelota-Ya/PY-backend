@@ -9,6 +9,7 @@ import { PriceRule } from '@/courts/price-rule.entity';
 import { Sport } from '@/courts/sport.entity';
 import { Customer } from '@/customers/customer.entity';
 import { CustomerOutcome } from '@/customers/customer-outcome.entity';
+import { VisitEvent } from '@/funnel/visit-event.entity';
 import { NotificationDismissal } from '@/notifications/notification-dismissal.entity';
 import { RecurringBooking } from '@/recurring-bookings/recurring-booking.entity';
 import { RecurringConflict } from '@/recurring-bookings/recurring-conflict.entity';
@@ -35,4 +36,5 @@ export const ENTITIES = [
   NotificationDismissal,
   RevokedSession,
   LoginFailure,
+  VisitEvent,
 ];

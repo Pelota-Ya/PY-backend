@@ -27,6 +27,7 @@ import { typeormOptions } from './config/typeorm-options';
 import { TOO_MANY_REQUESTS_MESSAGE } from './common/api-error';
 import { CustomerTrustService } from './customers/customer-trust.service';
 import { CustomersService } from './customers/customers.service';
+import { VisitEventsService } from './funnel/visit-events.service';
 import { HealthController } from './health.controller';
 import { CourtDeletionService } from './courts/court-deletion.service';
 import { CourtEditorService } from './courts/court-editor.service';
@@ -110,6 +111,7 @@ import { RecurringRequestsService } from './recurring-bookings/recurring-request
     ClubStaffService,
     CustomerDirectoryService,
     NotificationsService,
+    VisitEventsService,
   ],
 })
 export class AppModule {}
