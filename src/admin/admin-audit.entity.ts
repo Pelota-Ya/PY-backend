@@ -21,7 +21,11 @@ export type AuditAction =
   | 'staff_invited'
   | 'staff_link_created'
   | 'staff_removed'
-  | 'staff_stats_access';
+  | 'staff_stats_access'
+  // Cobro a los clubes (billing).
+  | 'trial_set'
+  | 'payment_registered'
+  | 'payment_voided';
 
 /** Registro de lo que hace el equipo desde el admin y de los cambios de acceso a un club. Solo se agrega: nunca se edita ni se borra. */
 @Entity('admin_audit_log')

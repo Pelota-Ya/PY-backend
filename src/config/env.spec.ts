@@ -79,3 +79,29 @@ describe('parseEnv: COOKIE_DOMAIN', () => {
     expect(parseEnv({ ...prod, COOKIE_DOMAIN: '.pelotaya.com.ar' }).COOKIE_DOMAIN).toBe('.pelotaya.com.ar');
   });
 });
+
+describe('parseEnv: BILLING_*', () => {
+  const local = { ...base, TURNSTILE_SECRET_KEY: TEST_KEY };
+
+  it('vacías en el .env cuentan como no cargadas', () => {
+    const e = parseEnv({ ...local, BILLING_PRICE: '', BILLING_ALIAS: '', BILLING_CBU: '', BILLING_MP_LINK: '' });
+    expect([e.BILLING_PRICE, e.BILLING_ALIAS, e.BILLING_CBU, e.BILLING_MP_LINK]).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+  });
+
+  it('valida el formato de lo que se carga', () => {
+    expect(parseEnv({ ...local, BILLING_PRICE: '25000' }).BILLING_PRICE).toBe(25000);
+    expect(() => parseEnv({ ...local, BILLING_PRICE: '25.000' })).toThrow(/BILLING_PRICE/);
+    expect(() => parseEnv({ ...local, BILLING_CBU: '123' })).toThrow(/BILLING_CBU/);
+    expect(() => parseEnv({ ...local, BILLING_MP_LINK: 'http://mpago.la/x' })).toThrow(/BILLING_MP_LINK/);
+    expect(() => parseEnv({ ...local, BILLING_MP_LINK: 'https://mpago.la.evil.com/x' })).toThrow(/BILLING_MP_LINK/);
+    expect(parseEnv({ ...local, BILLING_MP_LINK: 'https://mpago.la/2abc' }).BILLING_MP_LINK).toBe(
+      'https://mpago.la/2abc',
+    );
+    expect(() => parseEnv({ ...local, BILLING_WHATSAPP: '+54 9 2923' })).toThrow(/BILLING_WHATSAPP/);
+  });
+});

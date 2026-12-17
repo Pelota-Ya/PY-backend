@@ -3,6 +3,9 @@ import { z } from 'zod';
 /** Claves secretas de prueba publicadas por Cloudflare (1x…, 2x…, 3x… + 31 ceros + AA): aprueban cualquier token. */
 export const TURNSTILE_TEST_SECRET = /^[123]x0{31}AA$/;
 
+/** Una variable que quedó vacía en el .env (`BILLING_ALIAS=`) cuenta como no cargada. */
+const blankable = <T extends z.ZodTypeAny>(t: T) => z.preprocess((v) => (v === '' ? undefined : v), t.optional());
+
 /** Variables de entorno validadas al arrancar. Sin defaults para secretos: si falta algo, la API no levanta. */
 const schema = z
   .object({
@@ -44,6 +47,31 @@ const schema = z
               .filter(Boolean)
           : [],
       ),
+    /**
+     * Cómo le cobramos al club la suscripción (lo ve el dueño en "Mi plan"). Todas opcionales: lo que falte no se muestra.
+     * shortcut: precio único para todos los clubes, mover a la base cuando haya planes distintos.
+     */
+    // Solo números: "25.000" no se lee como 25.
+    BILLING_PRICE: blankable(
+      z
+        .string()
+        .regex(/^[1-9]\d*$/, 'BILLING_PRICE va en pesos, solo números (ej. 25000)')
+        .transform(Number),
+    ),
+    BILLING_ALIAS: blankable(z.string().trim().min(6).max(20)),
+    BILLING_CBU: blankable(z.string().regex(/^\d{22}$/, 'BILLING_CBU tiene que tener 22 números')),
+    BILLING_HOLDER: blankable(z.string().trim().min(2).max(80)),
+    BILLING_MP_LINK: blankable(
+      z
+        .string()
+        .url()
+        .refine((u) => /^https:\/\/(mpago\.la|link\.mercadopago\.com\.ar|(www\.)?mercadopago\.com\.ar)\//.test(u), {
+          message: 'BILLING_MP_LINK tiene que ser un link de Mercado Pago con https:// (mpago.la o mercadopago.com.ar)',
+        }),
+    ),
+    BILLING_WHATSAPP: blankable(
+      z.string().regex(/^\d{10,15}$/, 'BILLING_WHATSAPP va con código de país, solo números (ej. 5492923123456)'),
+    ),
   })
   .superRefine((e, ctx) => {
     if (e.NODE_ENV !== 'production') return;
@@ -59,7 +87,8 @@ const schema = z
       ctx.addIssue({
         code: 'custom',
         path: ['COOKIE_DOMAIN'],
-        message: 'en producción hay que indicar el dominio de la cookie (ej. .pelotaya.com.ar); sin él, el panel no ve la sesión',
+        message:
+          'en producción hay que indicar el dominio de la cookie (ej. .pelotaya.com.ar); sin él, el panel no ve la sesión',
       });
     }
     if (!e.TURNSTILE_ALLOWED_HOSTNAMES.length) {
