@@ -28,8 +28,12 @@ export interface MonthDay {
 /** Lo que cuenta como turno en los resúmenes: lo que se juega o se jugó (una pendiente también ocupa la cancha). */
 const COUNTED: BookingStatus[] = ['confirmed', 'pending_approval', 'completed'];
 
-/** Cuánto se puede mirar para atrás o para adelante en la agenda por semana y por mes. */
+/** Cuánto se puede mirar para atrás o para adelante en la agenda por semana. */
 const MAX_DAYS_AWAY = 366;
+/** Lo mismo por mes: se cuenta en meses enteros, así da igual qué día del mes es hoy. */
+const MAX_MONTHS_AWAY = 12;
+
+const monthIndex = (date: string) => Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7));
 
 /** ¿Empieza dentro de la ventana de esa jornada? */
 const inside = (w: { from: Date; to: Date }) => (x: { startsAt: Date }) => x.startsAt >= w.from && x.startsAt < w.to;
@@ -58,7 +62,8 @@ export class PanelAgendaService {
   /** Semana de lunes a domingo que contiene `date`. */
   async week(club: Club, date: string, now = new Date()) {
     if (!isValidLocalDate(date)) throw badDate();
-    this.assertNear(club, date, now);
+    const today = this.availability.today(club, now);
+    this.assertNear(date >= addLocalDays(today, -MAX_DAYS_AWAY) && date <= addLocalDays(today, MAX_DAYS_AWAY));
     const monday = addLocalDays(date, -((localDayOfWeek(date, club.timezone) + 6) % 7));
     return { from: monday, to: addLocalDays(monday, 6), days: await this.days(club, monday, 7, now) };
   }
@@ -67,7 +72,8 @@ export class PanelAgendaService {
   async month(club: Club, month: string, now = new Date()): Promise<MonthDay[]> {
     const first = `${month}-01`;
     if (!isValidLocalDate(first)) throw badDate();
-    this.assertNear(club, first, now);
+    const away = monthIndex(first) - monthIndex(this.availability.today(club, now));
+    this.assertNear(Math.abs(away) <= MAX_MONTHS_AWAY);
     const [y, m] = month.split('-').map(Number);
     const length = new Date(Date.UTC(y, m, 0)).getUTCDate();
     const { range, windows, start, end } = await this.journeys(club, first, length, now);
@@ -90,9 +96,8 @@ export class PanelAgendaService {
     }));
   }
 
-  private assertNear(club: Club, date: string, now: Date) {
-    const today = this.availability.today(club, now);
-    if (date < addLocalDays(today, -MAX_DAYS_AWAY) || date > addLocalDays(today, MAX_DAYS_AWAY)) {
+  private assertNear(near: boolean) {
+    if (!near) {
       throw new ApiError(
         HttpStatus.UNPROCESSABLE_ENTITY,
         'OUT_OF_RANGE',

@@ -195,6 +195,18 @@ describe('Panel: agenda por semana y por mes', () => {
     });
   });
 
+  it.each(['2026-12-01', '2026-12-31'])(
+    'el mes llega 12 meses para cada lado, sea el día que sea (%s)',
+    async (day) => {
+      const svc = app.get(PanelAgendaService);
+      const now = new Date(`${day}T12:00:00-03:00`);
+      await expect(svc.month(club, '2025-12', now)).resolves.toHaveLength(31);
+      await expect(svc.month(club, '2027-12', now)).resolves.toHaveLength(31);
+      await expect(svc.month(club, '2025-11', now)).rejects.toMatchObject({ response: { code: 'OUT_OF_RANGE' } });
+      await expect(svc.month(club, '2028-01', now)).rejects.toMatchObject({ response: { code: 'OUT_OF_RANGE' } });
+    },
+  );
+
   describe('errores y acceso', () => {
     it.each([
       ['semana con fecha inválida', 'week?date=2026-02-30', 400, 'BAD_DATE'],
