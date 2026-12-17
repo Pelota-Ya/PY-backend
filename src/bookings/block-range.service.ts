@@ -59,7 +59,7 @@ export class BlockRangeService {
 
   /**
    * Turnos fijos con fechas que quedan tapadas y todavía no se agendaron: no están en `affected` (no hay nada que
-   * cancelar) y, si no se avisa ahora, el choque recién aparece cuando el job llega a esa fecha.
+   * cancelar) y el job no avisa por las fechas que tapa un bloqueo, así que se muestran acá.
    */
   private async coveredRecurring(club: Club, windows: BlockWindow[], now: Date) {
     const byRule = new Map<string, { rule: RecurringBooking; dates: string[] }>();

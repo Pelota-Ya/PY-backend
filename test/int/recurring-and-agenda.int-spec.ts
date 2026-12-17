@@ -75,7 +75,7 @@ describe('Turnos fijos, madrugada y agenda (Postgres)', () => {
 
   it('materializar dos veces no duplica, y una fecha salteada no se vuelve a crear', async () => {
     const svc = app.get(RecurringMaterializerService);
-    // Bloqueo el martes 8/12 de 20 a 23 → esa ocurrencia es conflicto.
+    // Bloqueo el martes 8/12 de 20 a 23 → esa fecha no se agenda y no es un aviso.
     await ds.getRepository(Booking).save({
       clubId: club.id,
       courtId: court.id,
@@ -87,8 +87,8 @@ describe('Turnos fijos, madrugada y agenda (Postgres)', () => {
     });
     const first = await svc.materialize(now, { clubId: club.id });
     expect(first.created).toBe(3); // 1/12, 15/12, 22/12
-    expect(first.conflicts.map((c) => c.date)).toEqual(['2026-12-08']);
-    expect(await ds.getRepository(RecurringConflict).count({ where: { recurringBookingId: rule.id } })).toBe(1);
+    expect(first).toMatchObject({ blocked: 1, conflicts: [] });
+    expect(await ds.getRepository(RecurringConflict).count({ where: { recurringBookingId: rule.id } })).toBe(0);
 
     // El club saltea el 15/12.
     await ds
@@ -97,7 +97,7 @@ describe('Turnos fijos, madrugada y agenda (Postgres)', () => {
     const second = await svc.materialize(now, { clubId: club.id });
     expect(second.created).toBe(0);
     expect(await ds.getRepository(Booking).count({ where: { recurringBookingId: rule.id } })).toBe(3);
-    expect(await ds.getRepository(RecurringConflict).count({ where: { recurringBookingId: rule.id } })).toBe(1);
+    expect(await ds.getRepository(RecurringConflict).count({ where: { recurringBookingId: rule.id } })).toBe(0);
   });
 
   it('el jugador ve el turno de las 00:00 en el día calendario en que empieza', async () => {

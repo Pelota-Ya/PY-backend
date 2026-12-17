@@ -2,7 +2,7 @@ import { type EntityManager, In, LessThan, MoreThan, MoreThanOrEqual } from 'typ
 import { addLocalDays, daysBetween, instantToLocalDate, localToInstant } from '@/availability/core/local-time';
 import { ACTIVE_STATUSES, Booking } from '@/bookings/booking.entity';
 import { bookingClashes, type Clash, rulesOverlap } from './core/clashes';
-import { occurrencesBetween, type RecurringRule } from './occurrences';
+import { type Occurrence, occurrencesBetween, type RecurringRule } from './occurrences';
 import { RecurringBooking } from './recurring-booking.entity';
 
 /**
@@ -83,7 +83,7 @@ export async function findUnscheduledDates(
   slots: { courtId: string; startsAt: Date; endsAt: Date }[],
   tz: string,
   now: Date,
-): Promise<{ rule: RecurringBooking; date: string }[]> {
+): Promise<({ rule: RecurringBooking } & Occurrence)[]> {
   if (slots.length === 0) return [];
   const rules = await em.find(RecurringBooking, {
     where: { clubId, courtId: In([...new Set(slots.map((s) => s.courtId))]), active: true },
@@ -99,7 +99,7 @@ export async function findUnscheduledDates(
     const own = slots.filter((s) => s.courtId === rule.courtId);
     return occurrencesBetween(rule, from, days, tz)
       .filter((o) => o.startsAt > now && own.some((s) => o.startsAt < s.endsAt && s.startsAt < o.endsAt))
-      .map((o) => ({ rule, date: o.date }));
+      .map((o) => ({ rule, ...o }));
   });
   if (hits.length === 0) return [];
   const saved = await em.find(Booking, {

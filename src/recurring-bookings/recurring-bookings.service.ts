@@ -10,7 +10,7 @@ import { Court } from '@/courts/court.entity';
 import { CustomersService } from '@/customers/customers.service';
 import { assertFitsSchedule, assertHasDates } from './assert-fits-schedule';
 import { EVERY_WEEK, normalizeWeeks, type RecurringRule } from './occurrences';
-import { findClashes } from './recurring-clash-finder';
+import { findClashes, findUnscheduledDates } from './recurring-clash-finder';
 import type { CreateRecurringBookingDto } from './recurring-bookings.dto';
 import { RecurringBooking } from './recurring-booking.entity';
 import { recurringBookingView } from './recurring-booking.view';
@@ -37,7 +37,7 @@ export class RecurringBookingsService {
     private readonly materializer: RecurringMaterializerService,
   ) {}
 
-  /** Turnos fijos vigentes del club, con sus próximas fechas (agendada, salteada o con choque). */
+  /** Turnos fijos vigentes del club, con sus próximas fechas (agendada, salteada, tapada por un bloqueo o con choque). */
   async list(club: Club, now = new Date()) {
     const today = this.availability.today(club, now);
     const rules = (
@@ -205,7 +205,8 @@ export class RecurringBookingsService {
   private async views(rules: RecurringBooking[], tz: string, now: Date) {
     const ids = rules.map((r) => r.id);
     if (ids.length === 0) return [];
-    const [bookings, conflicts] = await Promise.all([
+    const { clubId } = rules[0];
+    const [bookings, conflicts, blocks] = await Promise.all([
       this.ds.getRepository(Booking).find({
         where: { recurringBookingId: In(ids), startsAt: MoreThan(now) },
         order: { startsAt: 'ASC' },
@@ -213,12 +214,25 @@ export class RecurringBookingsService {
       this.ds.getRepository(RecurringConflict).find({
         where: { recurringBookingId: In(ids), resolved: false, startsAt: MoreThan(now) },
       }),
+      this.ds.getRepository(Booking).find({
+        where: {
+          clubId,
+          courtId: In(rules.map((r) => r.courtId)),
+          kind: 'block',
+          status: In(ACTIVE_STATUSES),
+          endsAt: MoreThan(now),
+        },
+        select: { id: true, courtId: true, startsAt: true, endsAt: true },
+      }),
     ]);
+    // Se calcula al leer: si el bloqueo se quita, la fecha vuelve sola a agendarse.
+    const blocked = await findUnscheduledDates(this.ds.manager, clubId, blocks, tz, now);
     return rules.map((r) =>
       recurringBookingView(
         r,
         bookings.filter((b) => b.recurringBookingId === r.id),
         conflicts.filter((c) => c.recurringBookingId === r.id),
+        blocked.filter((o) => o.rule.id === r.id),
         tz,
       ),
     );
