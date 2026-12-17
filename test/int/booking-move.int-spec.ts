@@ -351,6 +351,24 @@ describe('Cambiar un turno desde el panel', () => {
       expect((await agenda()).lastMove).toEqual({ at: movedAt!.toISOString(), byName: 'staff' });
     });
 
+    it('un turno cancelado desde el panel dice quién lo canceló y cuándo', async () => {
+      const b = await booking({ startsAt: at(day, 9), endsAt: at(day, 10) });
+      const agenda = async () => {
+        const r = await request(app.getHttpServer())
+          .get(`/clubs/${club.id}/agenda`)
+          .query({ date: day })
+          .set('Cookie', cookies.staff);
+        return r.body.bookings.find((x: { id: string }) => x.id === b.id);
+      };
+      expect((await agenda()).cancellation).toBeNull();
+      const r = await request(app.getHttpServer())
+        .post(`/clubs/${club.id}/bookings/${b.id}/cancel`)
+        .set('Cookie', cookies.staff);
+      expect(r.status).toBeLessThan(300);
+      const { cancelledAt } = await ds.getRepository(Booking).findOneByOrFail({ id: b.id });
+      expect((await agenda()).cancellation).toEqual({ at: cancelledAt!.toISOString(), by: 'club', byName: 'staff' });
+    });
+
     it('la alerta de reservas de números nuevos también trae el nombre de quien la cambió', async () => {
       for (const hour of [12, 13, 14, 15, 16, 17].slice(0, club.burstThreshold)) {
         await booking({

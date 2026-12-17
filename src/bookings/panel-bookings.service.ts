@@ -118,10 +118,10 @@ export class PanelBookingsService {
     return this.bookings.findOneOrFail({ where: { id: booking.id }, relations: { customer: true } });
   }
 
-  async cancel(club: Club, bookingId: string, now = new Date()) {
+  async cancel(club: Club, userId: string, bookingId: string, now = new Date()) {
     const b = await this.bookings.findOneBy({ id: bookingId, clubId: club.id });
     if (!b) throw notFound('No encontramos esa reserva.');
-    await cancelIfActive(this.ds, b.id, 'club', now);
+    await cancelIfActive(this.ds, b.id, 'club', now, userId);
     return this.bookings.findOneOrFail({ where: { id: b.id }, relations: { customer: true } });
   }
 }

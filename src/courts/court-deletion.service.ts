@@ -49,7 +49,7 @@ export class CourtDeletionService {
   }
 
   /** Borra y devuelve lo que se borró, leído en la misma transacción (incluye un turno que entró recién). */
-  delete(clubId: string, courtId: string, now = new Date()): Promise<CourtDeletion> {
+  delete(clubId: string, userId: string, courtId: string, now = new Date()): Promise<CourtDeletion> {
     return this.ds.transaction(async (em) => {
       // Mismo orden de locks que el editor y el job de turnos fijos (primero las reglas, después la cancha): al revés,
       // Postgres corta uno por deadlock. Con la cancha lockeada, una reserva que entra espera y después falla.
@@ -76,11 +76,12 @@ export class CourtDeletionService {
       await em.query(
         `UPDATE bookings b
          SET court_id = r.court_id, status = 'cancelled', occurrence_moved = false,
-             cancelled_at = COALESCE(b.cancelled_at, $3), cancelled_by = COALESCE(b.cancelled_by, 'club')
+             cancelled_at = COALESCE(b.cancelled_at, $3), cancelled_by = COALESCE(b.cancelled_by, 'club'),
+             cancelled_by_user_id = CASE WHEN b.cancelled_at IS NULL THEN $4::uuid ELSE b.cancelled_by_user_id END
          FROM recurring_bookings r
          WHERE r.id = b.recurring_booking_id AND r.court_id <> $1
            AND b.court_id = $1 AND b.club_id = $2 AND b.starts_at > $3`,
-        [courtId, clubId, now],
+        [courtId, clubId, now, userId],
       );
       await em.delete(Court, { id: courtId, clubId });
       return summary;

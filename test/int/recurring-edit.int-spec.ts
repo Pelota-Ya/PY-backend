@@ -148,7 +148,10 @@ describe('Panel: editar un turno fijo', () => {
     // Las viejas quedan canceladas en la agenda y ya no son fechas del turno fijo.
     const old = await ds.getRepository(Booking).findBy({ id: In(oldIds) });
     expect(
-      old.every((b) => b.status === 'cancelled' && b.cancelledBy === 'club' && b.recurringBookingId === null),
+      old.every(
+        (b) =>
+          b.status === 'cancelled' && b.cancelledBy === 'club' && b.cancelledByUserId && b.recurringBookingId === null,
+      ),
     ).toBe(true);
     expect((await ds.getRepository(RecurringConflict).findOneByOrFail({ id: conflict.id })).resolved).toBe(true);
 

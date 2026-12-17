@@ -100,7 +100,8 @@ export class BlockRangeService {
           // Cada turno tiene que seguir donde el encargado lo vio: si en el medio lo movieron de hora o de cancha,
           // no se cancela en su lugar nuevo (no lo vio) y no se guarda nada.
           const rows = await em.query<[{ id: string }[], number]>(
-            `UPDATE bookings b SET status = 'cancelled', cancelled_at = $1, cancelled_by = 'club'
+            `UPDATE bookings b SET status = 'cancelled', cancelled_at = $1, cancelled_by = 'club',
+               cancelled_by_user_id = $8
              FROM unnest($2::uuid[], $3::uuid[], $4::timestamptz[], $5::timestamptz[]) AS v(id, court_id, starts_at, ends_at)
              WHERE b.id = v.id AND b.club_id = $6 AND b.court_id = v.court_id AND b.starts_at = v.starts_at
                AND b.ends_at = v.ends_at AND b.status = ANY($7)
@@ -113,6 +114,7 @@ export class BlockRangeService {
               p.affected.map((b) => b.endsAt),
               club.id,
               ACTIVE_STATUSES,
+              userId,
             ],
           );
           if (rows[1] !== p.affected.length) throw stale();
@@ -176,14 +178,14 @@ export class BlockRangeService {
    * Quita todo el grupo desde ahora. Lo que ya pasó queda como historial: el bloqueo en curso se corta en el próximo
    * cuarto de hora (la agenda sigue mostrando que estuvo bloqueada desde la mañana) y los que no empezaron se quitan.
    */
-  async removeGroup(club: Club, groupId: string, now = new Date()) {
+  async removeGroup(club: Club, userId: string, groupId: string, now = new Date()) {
     const cut = nextQuarter(now);
     return this.ds.transaction(async (em) => {
       const repo = em.getRepository(Booking);
       const where = { clubId: club.id, blockGroupId: groupId, kind: 'block' as const, status: In(ACTIVE_STATUSES) };
       const cancelled = await repo.update(
         { ...where, startsAt: MoreThanOrEqual(now) },
-        { status: 'cancelled', cancelledAt: now, cancelledBy: 'club' },
+        { status: 'cancelled', cancelledAt: now, cancelledBy: 'club', cancelledByUserId: userId },
       );
       const cutShort = await repo.update({ ...where, startsAt: LessThan(now), endsAt: MoreThan(cut) }, { endsAt: cut });
       const removed = (cancelled.affected ?? 0) + (cutShort.affected ?? 0);

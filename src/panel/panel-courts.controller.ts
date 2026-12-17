@@ -2,11 +2,12 @@ import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Post, Put, UseGuar
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { ClubAccessGuard } from '@/auth/club-access.guard';
-import { ClubRoles } from '@/auth/decorators';
+import { ClubRoles, CurrentUser } from '@/auth/decorators';
 import { CourtDeletionService } from '@/courts/court-deletion.service';
 import { CourtEditorService } from '@/courts/court-editor.service';
 import { CreateCourtDto, PanelUpdateCourtDto } from '@/courts/court.dto';
 import { Court } from '@/courts/court.entity';
+import type { User } from '@/users/user.entity';
 
 /** Canchas del club. Verlas: cualquier encargado. Crearlas, editarlas y borrarlas: solo el dueño. */
 @UseGuards(ClubAccessGuard)
@@ -58,8 +59,12 @@ export class PanelCourtsController {
   /** Borra la cancha y todo lo suyo. Devuelve los turnos por jugar que se cancelaron, para avisar a cada jugador. */
   @ClubRoles('owner')
   @Delete(':courtId')
-  remove(@Param('clubId', ParseUUIDPipe) clubId: string, @Param('courtId', ParseUUIDPipe) courtId: string) {
-    return this.deletion.delete(clubId, courtId);
+  remove(
+    @Param('clubId', ParseUUIDPipe) clubId: string,
+    @Param('courtId', ParseUUIDPipe) courtId: string,
+    @CurrentUser() user: User,
+  ) {
+    return this.deletion.delete(clubId, user.id, courtId);
   }
 
   private async one(clubId: string, id: string) {

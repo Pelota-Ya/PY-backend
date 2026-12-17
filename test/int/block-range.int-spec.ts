@@ -40,6 +40,7 @@ describe('Bloquear varios', () => {
   let c1: Court;
   let c2: Court;
   let customer: Customer;
+  let staffId: string;
   const cookies: Record<string, string> = {};
   // "Ahora" fijo: lunes 30/11/2026 20:00. Las canchas abren todos los días de 9 a 23.
   const now = new Date('2026-11-30T20:00:00-03:00');
@@ -109,6 +110,7 @@ describe('Bloquear varios', () => {
       ['otro-owner', other, 'owner'],
     ] as const) {
       const user = await ds.getRepository(User).save({ email: `${who}${DOMAIN}`, name: who, passwordHash });
+      if (who === 'staff') staffId = user.id;
       await ds.getRepository(ClubMember).save({ clubId: c.id, userId: user.id, role });
       const r = await http()
         .post('/auth/login')
@@ -223,7 +225,7 @@ describe('Bloquear varios', () => {
     expect(await statuses(b.id, night)).toEqual(jan.map((d) => `${d} blocked`));
     expect((await statuses(open.id, night))[0]).toBe(`${jan[0]} conflict`);
 
-    await service.removeGroup(club, groupId, night);
+    await service.removeGroup(club, staffId, groupId, night);
     expect(await job.materialize(night, { clubId: club.id })).toMatchObject({ created: 8, blocked: 0 });
     expect(await statuses(a.id, night)).toEqual(jan.map((d) => `${d} booked`));
   });
@@ -288,14 +290,16 @@ describe('Bloquear varios', () => {
 
   it('se quita el grupo entero; los turnos cancelados no vuelven', async () => {
     const turno = await put(c1, SAT, '20:00', '21:00');
-    const r = await service.create(club, null, spec({ toDate: '2026-12-06' }), [turno.id], now);
+    const r = await service.create(club, staffId, spec({ toDate: '2026-12-06' }), [turno.id], now);
     expect(await service.group(club, r.groupId)).toMatchObject({
       reason: 'Lluvia',
       fromDate: SAT,
       toDate: '2026-12-06',
       blocks: 4,
     });
-    expect(await service.removeGroup(club, r.groupId, now)).toEqual({ removed: 4 });
+    expect(await service.removeGroup(club, staffId, r.groupId, now)).toEqual({ removed: 4 });
+    // El turno que tapó el bloqueo y los 4 bloqueos quitados dicen quién fue.
+    expect(await ds.getRepository(Booking).countBy({ clubId: club.id, cancelledByUserId: staffId })).toBe(5);
     expect(await ds.getRepository(Booking).countBy({ clubId: club.id, kind: 'block', status: 'confirmed' })).toBe(0);
     expect(await status(turno.id)).toBe('cancelled');
     await expect(service.group(club, r.groupId)).rejects.toMatchObject({ response: { statusCode: 404 } });
@@ -369,7 +373,7 @@ describe('Bloquear varios', () => {
       at(today, '10:00'),
     );
     expect(r.created).toBe(2);
-    expect(await service.removeGroup(club, r.groupId, at(today, '14:05'))).toEqual({ removed: 2 });
+    expect(await service.removeGroup(club, staffId, r.groupId, at(today, '14:05'))).toEqual({ removed: 2 });
     const rows = await ds
       .getRepository(Booking)
       .find({ where: { blockGroupId: r.groupId }, order: { startsAt: 'ASC' } });

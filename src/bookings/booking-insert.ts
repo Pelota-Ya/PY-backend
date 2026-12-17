@@ -49,9 +49,13 @@ export async function cancelIfActive(
   id: string,
   by: 'customer' | 'club' | 'system',
   now: Date,
+  userId: string | null = null,
 ): Promise<void> {
   const r = await ds
     .getRepository(Booking)
-    .update({ id, status: In(ACTIVE_STATUSES) }, { status: 'cancelled', cancelledAt: now, cancelledBy: by });
+    .update(
+      { id, status: In(ACTIVE_STATUSES) },
+      { status: 'cancelled', cancelledAt: now, cancelledBy: by, cancelledByUserId: userId },
+    );
   if (r.affected !== 1) throw new ApiError(HttpStatus.CONFLICT, 'NOT_ACTIVE', 'Esta reserva ya no está activa.');
 }
