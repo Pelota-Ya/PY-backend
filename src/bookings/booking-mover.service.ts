@@ -81,12 +81,13 @@ export class BookingMoverService {
       if (unchanged) return;
 
       // Abierta al empezar y en su último minuto (las franjas de una cancha son continuas).
-      const [startPrice, endPrice, oldPrice] = await Promise.all([
-        this.availability.priceAt(club, court.id, input.startsAt),
+      const [newPrice, endPrice, oldPrice, oldSlotPrice] = await Promise.all([
+        this.availability.priceFor(club, court.id, input.startsAt, input.endsAt),
         this.availability.priceAt(club, court.id, new Date(input.endsAt.getTime() - 60_000)),
+        this.availability.priceFor(club, b.courtId, b.startsAt, b.endsAt),
         this.availability.priceAt(club, b.courtId, b.startsAt),
       ]);
-      if (startPrice === null || endPrice === null)
+      if (newPrice === null || endPrice === null)
         throw error(
           HttpStatus.UNPROCESSABLE_ENTITY,
           'OUTSIDE_HOURS',
@@ -100,10 +101,11 @@ export class BookingMoverService {
           club.timezone,
         );
 
-      // Una reserva web siempre tiene el precio de la franja (congelado al reservar). Una manual, si coincide con la
-      // franja de su horario viejo; si no, el encargado le puso otro y se respeta.
-      const fromRule = b.source === 'web' || b.price === null || b.price === oldPrice;
-      const price = fromRule ? startPrice : b.price;
+      // Una reserva web siempre tiene el precio de las franjas (congelado al reservar). Una manual, si coincide con el
+      // de su horario viejo (sumando sus tramos, o el de un solo turno, como se cobraba antes); si no, el encargado le
+      // puso otro y se respeta. El precio nuevo suma cada tramo: estirarlo de 60 a 120 min cuesta dos turnos.
+      const fromRule = b.source === 'web' || b.price === null || b.price === oldPrice || b.price === oldSlotPrice;
+      const price = fromRule ? newPrice : b.price;
       // Si se pisa con otro turno, la constraint lo frena (SLOT_TAKEN). La propia reserva no se tapa a sí misma.
       await em.update(
         Booking,

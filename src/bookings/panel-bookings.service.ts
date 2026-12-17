@@ -71,19 +71,19 @@ export class PanelBookingsService {
         await this.customers.upsertByPhone(club.id, input.customerName, input.customerPhone, { overwriteName: true })
       ).id;
       // Abierta al empezar y en su último minuto (las franjas de una cancha son continuas).
-      const [startPrice, endPrice] = await Promise.all([
-        this.availability.priceAt(club, court.id, input.startsAt),
+      const [rangePrice, endPrice] = await Promise.all([
+        this.availability.priceFor(club, court.id, input.startsAt, input.endsAt),
         this.availability.priceAt(club, court.id, new Date(input.endsAt.getTime() - 60_000)),
       ]);
-      if (startPrice === null || endPrice === null) {
+      if (rangePrice === null || endPrice === null) {
         throw new ApiError(
           HttpStatus.UNPROCESSABLE_ENTITY,
           'OUTSIDE_HOURS',
           'La cancha está cerrada en ese horario. Revisá la hora y la duración.',
         );
       }
-      // Sin precio explícito, el de la franja (no $0).
-      price = input.price ?? startPrice;
+      // Sin precio explícito, el de las franjas: un turno de 120 min en una cancha de 60 cuesta dos (no $0).
+      price = input.price ?? rangePrice;
     }
 
     const booking = await insertBooking(

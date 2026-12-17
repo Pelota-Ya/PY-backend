@@ -184,6 +184,28 @@ describe('Cambiar un turno desde el panel', () => {
     expect(same.startsAt.toISOString()).toBe(b.startsAt.toISOString());
   });
 
+  it('estirarlo de 60 a 120 min cobra dos turnos', async () => {
+    const b = await booking();
+    expect((await move(b, c1.id, TUE, 20, 120)).price).toBe(80000);
+  });
+
+  it('si cruza de franja, cada hora paga la suya', async () => {
+    const b = await booking();
+    expect((await move(b, c1.id, TUE, 17, 120)).price).toBe(70000);
+  });
+
+  it('un manual largo con el precio de un solo turno (como se cobraba antes) pasa a sumar sus tramos', async () => {
+    const b = await booking({ source: 'manual', endsAt: at(TUE, 22), price: 40000 });
+    expect((await move(b, c1.id, THU, 20, 120)).price).toBe(80000);
+  });
+
+  it('un manual largo con su precio por tramos lo recalcula; uno con precio a mano lo mantiene', async () => {
+    const b = await booking({ source: 'manual', endsAt: at(TUE, 22), price: 80000 });
+    expect((await move(b, c1.id, TUE, 10, 120)).price).toBe(60000);
+    const own = await booking({ source: 'manual', startsAt: at(THU, 20), endsAt: at(THU, 22), price: 50000 });
+    expect((await move(own, c1.id, THU, 10, 120)).price).toBe(50000);
+  });
+
   it('se puede estirar sobre su propio horario (no se tapa a sí misma)', async () => {
     const b = await booking();
     const moved = await move(b, c1.id, TUE, 20, 90);

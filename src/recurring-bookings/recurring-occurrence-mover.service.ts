@@ -2,7 +2,13 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { AvailabilityService } from '@/availability/availability.service';
-import { localDayOfWeek, localToInstant, instantToLocalMinute } from '@/availability/core/local-time';
+import {
+  daysBetween,
+  instantToLocalDate,
+  instantToLocalMinute,
+  localDayOfWeek,
+  localToInstant,
+} from '@/availability/core/local-time';
 import { ACTIVE_STATUSES, Booking } from '@/bookings/booking.entity';
 import type { Club } from '@/clubs/club.entity';
 import { ApiError, notFound } from '@/common/api-error';
@@ -42,7 +48,10 @@ export class RecurringOccurrenceMoverService {
 
       const from = row ?? occ!;
       const courtId = dto.courtId ?? row?.courtId ?? rule.courtId;
-      const startMinute = dto.startMinute ?? instantToLocalMinute(from.startsAt, tz);
+      // Contados desde las 00:00 de la fecha: si ya estaba en la madrugada siguiente, pasan de 1440.
+      const startMinute =
+        dto.startMinute ??
+        instantToLocalMinute(from.startsAt, tz) + daysBetween(date, instantToLocalDate(from.startsAt, tz)) * 1440;
       const durationMinutes =
         dto.durationMinutes ?? Math.round((from.endsAt.getTime() - from.startsAt.getTime()) / 60_000);
       if (durationMinutes % 15 !== 0) throw badDuration();
