@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Ip, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Ip, Param, Post, Query } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -10,6 +10,8 @@ import { ClubsService } from '@/clubs/clubs.service';
 import { notFound } from '@/common/api-error';
 import { TurnstileService } from '@/common/turnstile.service';
 import { Court } from '@/courts/court.entity';
+import { RecordVisitDto } from '@/funnel/funnel.dto';
+import { VisitEventsService } from '@/funnel/visit-events.service';
 import { ClubDirectoryService } from './club-directory.service';
 import { AvailabilityQueryDto, CreatePublicBookingDto } from './public.dto';
 
@@ -29,6 +31,7 @@ export class PublicController {
     private readonly bookings: PublicBookingsService,
     private readonly turnstile: TurnstileService,
     private readonly directory: ClubDirectoryService,
+    private readonly visits: VisitEventsService,
     @InjectRepository(Court) private readonly courts: Repository<Court>,
   ) {}
 
@@ -112,6 +115,14 @@ export class PublicController {
       wantsRecurring: dto.wantsRecurring ?? false,
     });
     return { manageToken, ...publicBookingView(booking) };
+  }
+
+  /** Métricas anónimas del link. Con su propio límite por conexión (el de la clase, que se cuenta por ruta). */
+  @HttpCode(202)
+  @Post('clubs/:slug/visit-events')
+  async recordVisit(@Param('slug') slug: string, @Body() dto: RecordVisitDto) {
+    await this.visits.record(await this.clubs.findPublicBySlug(slug), dto);
+    return {};
   }
 
   @Get('bookings/:token')

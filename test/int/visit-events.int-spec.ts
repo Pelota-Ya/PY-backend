@@ -1,0 +1,231 @@
+/**
+ * Métricas del embudo por HTTP: la web manda eventos anónimos, el equipo ve los números por club y lo viejo se borra.
+ */
+import 'dotenv/config';
+import { randomUUID } from 'node:crypto';
+import { type INestApplication, ValidationPipe } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import * as bcrypt from 'bcryptjs';
+import cookieParser from 'cookie-parser';
+import request from 'supertest';
+import { DataSource, In } from 'typeorm';
+import { AppModule } from '@/app.module';
+import { addLocalDays, instantToLocalDate } from '@/availability/core/local-time';
+import { Booking } from '@/bookings/booking.entity';
+import { Club } from '@/clubs/club.entity';
+import { ApiExceptionFilter } from '@/common/api-exception.filter';
+import { Court } from '@/courts/court.entity';
+import { Customer } from '@/customers/customer.entity';
+import type { RecordVisitDto } from '@/funnel/funnel.dto';
+import { VisitEvent } from '@/funnel/visit-event.entity';
+import { MAX_EVENTS_PER_CLUB_DAY, VISIT_RETENTION_DAYS, VisitEventsService } from '@/funnel/visit-events.service';
+import { User } from '@/users/user.entity';
+import { adminLogin } from './admin-login';
+
+const PASSWORD = 'una-clave-de-prueba';
+const EMAIL = 'soporte@test-embudo.test';
+const SLUGS = ['test-embudo', 'test-embudo-otro', 'test-embudo-suspendido'];
+
+describe('Métricas del embudo', () => {
+  let app: INestApplication;
+  let ds: DataSource;
+  let club: Club;
+  let other: Club;
+  let cookie = '';
+
+  const http = () => request(app.getHttpServer());
+  const admin = (path: string) => http().get(path).set('Cookie', cookie);
+  const body = (names: string[], extra: object = {}) => ({
+    visitId: randomUUID(),
+    device: 'mobile',
+    events: names.map((name, seq) => ({ seq, name, elapsedSeconds: seq * 3 })),
+    ...extra,
+  });
+  const send = (slug: string, payload: object) => http().post(`/public/clubs/${slug}/visit-events`).send(payload);
+  const saved = (visitId: string) => ds.getRepository(VisitEvent).find({ where: { visitId }, order: { seq: 'ASC' } });
+  const clean = async () => {
+    await ds.getRepository(Club).delete({ slug: In(SLUGS) });
+    await ds.getRepository(User).delete({ email: EMAIL });
+  };
+
+  beforeAll(async () => {
+    const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    app = mod.createNestApplication();
+    app.use(cookieParser());
+    app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
+    app.useGlobalFilters(new ApiExceptionFilter());
+    await app.init();
+    ds = app.get(DataSource);
+    await clean();
+    const clubs = ds.getRepository(Club);
+    club = await clubs.save({ name: 'Club Embudo', slug: SLUGS[0], address: '-', city: '-', lifecycle: 'pilot' });
+    other = await clubs.save({ name: 'Otro', slug: SLUGS[1], address: '-', city: '-', lifecycle: 'pilot' });
+    await clubs.save({ name: 'Frenado', slug: SLUGS[2], address: '-', city: '-', lifecycle: 'suspended' });
+    const passwordHash = await bcrypt.hash(PASSWORD, 4);
+    await ds.getRepository(User).save({ email: EMAIL, name: 'Soporte', passwordHash, platformRole: 'support' });
+    cookie = (await adminLogin(http, EMAIL, PASSWORD)).cookie;
+  });
+
+  afterAll(async () => {
+    await clean();
+    await app.close();
+  });
+
+  beforeEach(() => ds.getRepository(VisitEvent).delete({ clubId: In([club.id, other.id]) }));
+
+  it('guarda la visita con el día local del club, y un reintento no cuenta dos veces', async () => {
+    const payload = body(['club_view', 'times_view']);
+    for (let i = 0; i < 2; i++) expect((await send(club.slug, payload)).status).toBe(202);
+    const rows = await saved(payload.visitId);
+    expect(rows.map((r) => r.name)).toEqual(['club_view', 'times_view']);
+    expect(rows[0].day).toBe(instantToLocalDate(new Date(), club.timezone));
+  });
+
+  it('el motivo solo se guarda con un error al confirmar', async () => {
+    const payload = body([], {
+      events: [
+        { seq: 0, name: 'club_view', detail: 'captcha', elapsedSeconds: 0 },
+        { seq: 1, name: 'confirm_error', detail: 'slot_taken', elapsedSeconds: 9 },
+      ],
+    });
+    await send(club.slug, payload);
+    expect((await saved(payload.visitId)).map((r) => r.detail)).toEqual([null, 'slot_taken']);
+  });
+
+  it('rechaza lo que no está en las listas, los campos de más y los envíos enormes', async () => {
+    const one = { seq: 0, name: 'club_view', elapsedSeconds: 0 };
+    const bad = [
+      body(['inventado']),
+      body(['club_view'], { phone: '11 6000-7777' }),
+      body([], { events: [{ ...one, name: 'confirm_error', detail: 'Juan Pérez' }] }),
+      body([], { events: [{ ...one, startsAt: '2026-12-01' }] }),
+      body([], { events: [] }),
+      body([], { events: [[]] }),
+      body([], { events: [[one]] }),
+      body(Array<string>(21).fill('day_changed')),
+      body(['club_view'], { visitId: 'juan' }),
+      body(['club_view'], { device: 'iPhone de Juan' }),
+    ];
+    for (const payload of bad) expect((await send(club.slug, payload)).status).toBe(400);
+    expect(await ds.getRepository(VisitEvent).countBy({ clubId: club.id })).toBe(0);
+  });
+
+  it('un envío con miles de eventos se rechaza sin validarlos todos', async () => {
+    const r = await send(club.slug, body([], { events: Array(30_000).fill({}) }));
+    expect(r.status).toBe(400);
+    expect(JSON.stringify(r.body).length).toBeLessThan(5000);
+  });
+
+  it('pasado el tope diario de un club descarta lo que llega, sin frenar a otro club ni al día siguiente', async () => {
+    const service = new VisitEventsService(ds.getRepository(VisitEvent));
+    const now = new Date();
+    const record = (c: Club, at = now) =>
+      service.record(c, body(Array<string>(20).fill('day_changed')) as RecordVisitDto, at);
+    for (let i = 0; i < MAX_EVENTS_PER_CLUB_DAY / 20 + 2; i++) await record(club);
+    const count = (c: Club) => ds.getRepository(VisitEvent).countBy({ clubId: c.id });
+    expect(await count(club)).toBe(MAX_EVENTS_PER_CLUB_DAY);
+    await record(other);
+    expect(await count(other)).toBe(20);
+    await record(club, new Date(now.getTime() + 86_400_000));
+    expect(await count(club)).toBe(MAX_EVENTS_PER_CLUB_DAY + 20);
+  });
+
+  it('un club inexistente o suspendido no registra visitas', async () => {
+    expect((await send('test-embudo-no-existe', body(['club_view']))).status).toBe(404);
+    expect((await send(SLUGS[2], body(['club_view']))).status).toBe(410);
+  });
+
+  it('borra lo que tiene más de 90 días y deja lo demás', async () => {
+    const now = new Date();
+    const today = now.toISOString().slice(0, 10);
+    const row = (days: number) => ({
+      clubId: club.id,
+      visitId: randomUUID(),
+      seq: 0,
+      day: addLocalDays(today, -days),
+      device: 'mobile' as const,
+      name: 'club_view' as const,
+      detail: null,
+      elapsedSeconds: 0,
+    });
+    await ds.getRepository(VisitEvent).insert([row(VISIT_RETENTION_DAYS), row(VISIT_RETENTION_DAYS + 1)]);
+    await app.get(VisitEventsService).deleteOld(now);
+    const left = await ds.getRepository(VisitEvent).findBy({ clubId: club.id });
+    expect(left.map((r) => r.day)).toEqual([addLocalDays(today, -VISIT_RETENTION_DAYS)]);
+  });
+
+  describe('lo que ve el equipo', () => {
+    beforeEach(async () => {
+      await send(club.slug, body(['club_view', 'times_view']));
+      await send(club.slug, body(['club_view', 'times_view', 'day_changed'], { device: 'desktop' }));
+      // Desde la portada: directo a los horarios.
+      await send(club.slug, body(['times_view', 'slot_selected', 'confirm_view', 'confirm_tapped', 'booked']));
+      await send(other.slug, body(['club_view']));
+    });
+
+    it('una fila por club, sin mezclar visitas entre clubes', async () => {
+      const r = await admin('/admin/stats/funnel');
+      expect(r.status).toBe(200);
+      const row = (id: string) => r.body.clubs.find((c: { id: string }) => c.id === id);
+      expect(row(club.id)).toMatchObject({ visits: 3, booked: 1, biggestLoss: { step: 'times_view', lost: 2 } });
+      expect(row(other.id)).toMatchObject({ visits: 1, booked: 0, biggestLoss: { step: 'club_view', lost: 1 } });
+    });
+
+    it('el detalle da los pasos, y se puede separar celular de computadora', async () => {
+      const visits = async (query: string) => {
+        const r = await admin(`/admin/clubs/${club.id}/funnel${query}`);
+        expect(r.status).toBe(200);
+        return r.body.steps.map((s: { visits: number }) => s.visits);
+      };
+      expect(await visits('')).toEqual([3, 3, 1, 1, 1, 1]);
+      expect(await visits('?device=mobile')).toEqual([2, 2, 1, 1, 1, 1]);
+      expect(await visits('?device=desktop&period=this_month')).toEqual([1, 1, 0, 0, 0, 0]);
+      expect(await visits('?period=last_month')).toEqual([0, 0, 0, 0, 0, 0]);
+    });
+
+    it('compara con las reservas web reales y no devuelve el identificador de las visitas', async () => {
+      const r = await admin(`/admin/clubs/${club.id}/funnel`);
+      expect(r.body).toMatchObject({ measuredBookings: 1, webBookings: 0 });
+      expect(JSON.stringify(r.body)).not.toMatch(/visitId|visit_id/);
+    });
+
+    it('si la medición se corta, las reservas web reales la delatan; las de antes de medir no cuentan', async () => {
+      const court = await ds
+        .getRepository(Court)
+        .save({ clubId: other.id, name: 'C1', sportCode: 'futbol5', slotMinutes: 60 });
+      const customer = await ds
+        .getRepository(Customer)
+        .save({ clubId: other.id, name: 'Lucas Ferreyra', phoneE164: '+5491155550003' });
+      const startsAt = new Date(Math.ceil(Date.now() / 3_600_000) * 3_600_000);
+      await ds.getRepository(Booking).save({
+        clubId: other.id,
+        courtId: court.id,
+        customerId: customer.id,
+        startsAt,
+        endsAt: new Date(startsAt.getTime() + 3_600_000),
+        kind: 'booking',
+        status: 'confirmed',
+        source: 'web',
+        price: 30000,
+      });
+      const control = async () => {
+        const { body: b } = await admin(`/admin/clubs/${other.id}/funnel`);
+        return { visits: b.visits, webBookings: b.webBookings };
+      };
+      const events = ds.getRepository(VisitEvent);
+      const today = instantToLocalDate(new Date(), other.timezone);
+      await events.update({ clubId: other.id }, { day: addLocalDays(today, -60) });
+      expect(await control()).toEqual({ visits: 0, webBookings: 1 });
+      await events.delete({ clubId: other.id });
+      expect(await control()).toEqual({ visits: 0, webBookings: 0 });
+    });
+
+    it('sin sesión del equipo no entra; período, dispositivo o club inválidos dan error', async () => {
+      expect((await http().get('/admin/stats/funnel')).status).toBe(401);
+      expect((await http().get(`/admin/clubs/${club.id}/funnel`)).status).toBe(401);
+      expect((await admin('/admin/stats/funnel?period=siempre')).status).toBe(400);
+      expect((await admin(`/admin/clubs/${club.id}/funnel?device=tele`)).status).toBe(400);
+      expect((await admin(`/admin/clubs/${randomUUID()}/funnel`)).status).toBe(404);
+    });
+  });
+});
