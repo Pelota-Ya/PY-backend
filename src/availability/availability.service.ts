@@ -13,6 +13,7 @@ import {
   localDayOfWeek,
   localToInstant,
 } from './core/local-time';
+import { rangePrice } from './core/range-price';
 import { buildSlots, type Slot } from './core/slots';
 
 export interface CourtDay {
@@ -200,21 +201,36 @@ export class AvailabilityService {
 
   /** Precio de la franja que contiene el minuto de inicio de un turno (null si cae fuera de franja). */
   async priceAt(club: Club, courtId: string, startsAt: Date): Promise<number | null> {
-    const court = await this.courts.findOne({
-      where: { id: courtId, clubId: club.id },
-      relations: { priceRules: true },
-    });
-    if (!court) return null;
-    const date = instantToLocalDate(startsAt, club.timezone);
-    for (const d of [date, addLocalDays(date, -1)]) {
-      const minute = Math.round((startsAt.getTime() - localToInstant(d, 0, club.timezone).getTime()) / 60_000);
-      const dow = localDayOfWeek(d, club.timezone);
-      const rule = court.priceRules.find((r) => {
-        const end = r.endMinute <= r.startMinute ? r.endMinute + 1440 : r.endMinute;
-        return r.dayOfWeek === dow && minute >= r.startMinute && minute < end;
-      });
-      if (rule) return rule.price;
-    }
-    return null;
+    const court = await this.courtWithRules(club, courtId);
+    return court ? ruleAt(court, startsAt, club.timezone) : null;
   }
+
+  /**
+   * Precio de un turno de cualquier largo, sumando cada tramo a su franja (`rangePrice`): el de 120 min en una cancha
+   * de 60 cuesta dos turnos. null si alguna parte cae fuera de horario (la cancha está cerrada).
+   */
+  async priceFor(club: Club, courtId: string, startsAt: Date, endsAt: Date): Promise<number | null> {
+    const court = await this.courtWithRules(club, courtId);
+    if (!court) return null;
+    return rangePrice(startsAt, endsAt, court.slotMinutes, (t) => ruleAt(court, t, club.timezone));
+  }
+
+  private courtWithRules(club: Club, courtId: string) {
+    return this.courts.findOne({ where: { id: courtId, clubId: club.id }, relations: { priceRules: true } });
+  }
+}
+
+/** Precio de la franja que está abierta en ese instante (también la de la noche anterior que cruza la medianoche). */
+function ruleAt(court: Court, startsAt: Date, timezone: string): number | null {
+  const date = instantToLocalDate(startsAt, timezone);
+  for (const d of [date, addLocalDays(date, -1)]) {
+    const minute = Math.round((startsAt.getTime() - localToInstant(d, 0, timezone).getTime()) / 60_000);
+    const dow = localDayOfWeek(d, timezone);
+    const rule = court.priceRules.find((r) => {
+      const end = r.endMinute <= r.startMinute ? r.endMinute + 1440 : r.endMinute;
+      return r.dayOfWeek === dow && minute >= r.startMinute && minute < end;
+    });
+    if (rule) return rule.price;
+  }
+  return null;
 }

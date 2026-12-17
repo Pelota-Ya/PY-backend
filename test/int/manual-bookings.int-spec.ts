@@ -107,6 +107,28 @@ describe('Turnos manuales del panel', () => {
     ).rejects.toMatchObject({ response: { code: 'OUTSIDE_HOURS' } });
   });
 
+  it('sin precio escrito, un turno de 120 min cuesta dos turnos; con precio escrito, ese', async () => {
+    const create = (hour: number, price?: number) => {
+      const startsAt = localToInstant('2026-12-03', hour * 60, TZ);
+      return service.createManual(
+        club,
+        null,
+        {
+          kind: 'booking',
+          courtId: court.id,
+          startsAt,
+          endsAt: new Date(startsAt.getTime() + 2 * 3600_000),
+          customerName: 'Largo',
+          customerPhone: '11 6400-0003',
+          price,
+        },
+        now,
+      );
+    };
+    await expect(create(10)).resolves.toMatchObject({ price: 60000 });
+    await expect(create(14, 45000)).resolves.toMatchObject({ price: 45000 });
+  });
+
   it('no se pisa con un bloqueo', async () => {
     await manual('2026-12-02', 21, 'block', 120);
     await expect(manual('2026-12-02', 22)).rejects.toMatchObject({ response: { code: 'SLOT_TAKEN', statusCode: 409 } });
