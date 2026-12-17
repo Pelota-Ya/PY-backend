@@ -77,4 +77,8 @@ export class Club extends BaseEntity {
 
   @Column({ type: 'varchar', default: 'onboarding' })
   lifecycle!: ClubLifecycle;
+
+  /** Último día de la prueba gratis (YYYY-MM-DD, día local del club). Null: todavía no se cargó. */
+  @Column({ type: 'date', nullable: true })
+  trialEndsOn!: string | null;
 }
