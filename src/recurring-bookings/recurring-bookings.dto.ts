@@ -106,7 +106,8 @@ export class MoveDateDto {
   @IsOptional()
   @IsInt({ message: 'Elegí la hora.' })
   @Min(0, { message: 'Elegí la hora.' })
-  @Max(1439, { message: 'Elegí la hora.' })
+  // Desde 1440, la madrugada siguiente de una franja nocturna ("el jueves a las 00:30" es la noche del jueves).
+  @Max(2879, { message: 'Elegí la hora.' })
   startMinute?: number;
 
   @IsOptional()
