@@ -114,6 +114,7 @@ export class RecurringEditorService {
                 status: 'cancelled' as const,
                 cancelledAt: now,
                 cancelledBy: 'club' as const,
+                cancelledByUserId: userId,
               }),
             },
           );

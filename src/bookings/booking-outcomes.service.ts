@@ -208,12 +208,13 @@ export class BookingOutcomesService {
     );
   }
 
-  async reject(club: Club, bookingId: string, now = new Date()) {
+  async reject(club: Club, userId: string, bookingId: string, now = new Date()) {
     await this.find(this.ds.manager, club, bookingId);
     return this.transition(this.ds.manager, club, bookingId, ['pending_approval'], {
       status: 'cancelled',
       cancelledAt: now,
       cancelledBy: 'club',
+      cancelledByUserId: userId,
     });
   }
 

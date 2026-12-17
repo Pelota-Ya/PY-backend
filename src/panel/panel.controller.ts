@@ -54,9 +54,10 @@ export class PanelController {
   async cancelBooking(
     @Param('clubId', ParseUUIDPipe) clubId: string,
     @Param('bookingId', ParseUUIDPipe) bookingId: string,
+    @CurrentUser() user: User,
   ) {
     const club = await this.clubs.getById(clubId);
-    return (await this.bookingViews.of(club, [await this.bookings.cancel(club, bookingId)]))[0];
+    return (await this.bookingViews.of(club, [await this.bookings.cancel(club, user.id, bookingId)]))[0];
   }
 
   /** Cambia el día, la hora, la duración o la cancha de un turno sin cancelarlo (misma reserva, mismo código). */
@@ -134,8 +135,12 @@ export class PanelController {
   }
 
   @Post('bookings/:bookingId/reject')
-  async reject(@Param('clubId', ParseUUIDPipe) clubId: string, @Param('bookingId', ParseUUIDPipe) bookingId: string) {
+  async reject(
+    @Param('clubId', ParseUUIDPipe) clubId: string,
+    @Param('bookingId', ParseUUIDPipe) bookingId: string,
+    @CurrentUser() user: User,
+  ) {
     const club = await this.clubs.getById(clubId);
-    return (await this.bookingViews.of(club, [await this.outcomes.reject(club, bookingId)]))[0];
+    return (await this.bookingViews.of(club, [await this.outcomes.reject(club, user.id, bookingId)]))[0];
   }
 }

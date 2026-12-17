@@ -29,14 +29,14 @@ export class RecurringDatesService {
    * Saltea una fecha. Si ya estaba agendada se cancela; si todavía no, se guarda cancelada (sin código: nunca fue un
    * turno) para que el job no la cree. Si esa fecha tenía un aviso de choque, queda resuelto.
    */
-  async skip(club: Club, id: string, date: string, now = new Date()) {
+  async skip(club: Club, userId: string, id: string, date: string, now = new Date()) {
     await this.ds.transaction(async (em) => {
       const { rule, occ, row } = await lockOccurrence(em, club, id, date, now);
       if (row && ACTIVE_STATUSES.includes(row.status)) {
         await em.update(
           Booking,
           { id: row.id, status: In(ACTIVE_STATUSES) },
-          { status: 'cancelled', cancelledAt: now, cancelledBy: 'club' },
+          { status: 'cancelled', cancelledAt: now, cancelledBy: 'club', cancelledByUserId: userId },
         );
       } else if (!row && occ) {
         // El lock de la regla frena al job (que la lee con lock compartido antes de agendar): no se cruzan.
@@ -52,6 +52,7 @@ export class RecurringDatesService {
           status: 'cancelled',
           cancelledAt: now,
           cancelledBy: 'club',
+          cancelledByUserId: userId,
           recurringBookingId: rule.id,
           occurrenceDate: date,
         });
@@ -100,6 +101,7 @@ export class RecurringDatesService {
         status: 'confirmed',
         cancelledAt: null,
         cancelledBy: null,
+        cancelledByUserId: null,
         code: row.code ?? generateBookingCode(club.name),
       },
     );

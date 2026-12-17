@@ -48,7 +48,11 @@ export class PanelBlocksController {
 
   @Post(':groupId/remove')
   @HttpCode(200)
-  async remove(@Param('clubId', ParseUUIDPipe) clubId: string, @Param('groupId', ParseUUIDPipe) groupId: string) {
-    return this.blocks.removeGroup(await this.clubs.getById(clubId), groupId);
+  async remove(
+    @Param('clubId', ParseUUIDPipe) clubId: string,
+    @Param('groupId', ParseUUIDPipe) groupId: string,
+    @CurrentUser() user: User,
+  ) {
+    return this.blocks.removeGroup(await this.clubs.getById(clubId), user.id, groupId);
   }
 }

@@ -71,17 +71,22 @@ export class PanelRecurringController {
   }
 
   @Post('recurring-bookings/:recurringId/end')
-  async end(@Param('clubId', ParseUUIDPipe) clubId: string, @Param('recurringId', ParseUUIDPipe) recurringId: string) {
-    return this.recurring.end(await this.clubs.getById(clubId), recurringId);
+  async end(
+    @Param('clubId', ParseUUIDPipe) clubId: string,
+    @Param('recurringId', ParseUUIDPipe) recurringId: string,
+    @CurrentUser() user: User,
+  ) {
+    return this.recurring.end(await this.clubs.getById(clubId), user.id, recurringId);
   }
 
   @Post('recurring-bookings/:recurringId/skip')
   async skip(
     @Param('clubId', ParseUUIDPipe) clubId: string,
     @Param('recurringId', ParseUUIDPipe) recurringId: string,
+    @CurrentUser() user: User,
     @Body() dto: SkipDateDto,
   ) {
-    return this.dates.skip(await this.clubs.getById(clubId), recurringId, dto.date);
+    return this.dates.skip(await this.clubs.getById(clubId), user.id, recurringId, dto.date);
   }
 
   /** Deshace "saltear": la fecha vuelve a quedar agendada si sigue libre. */

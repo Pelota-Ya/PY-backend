@@ -118,7 +118,7 @@ export class RecurringBookingsService {
   }
 
   /** Baja: deja de agendarse, se cancelan sus fechas futuras y se descartan sus avisos de choque. */
-  async end(club: Club, id: string, now = new Date()) {
+  async end(club: Club, userId: string, id: string, now = new Date()) {
     const today = this.availability.today(club, now);
     const cancelled = await this.ds.transaction(async (em) => {
       const rule = await em.findOne(RecurringBooking, {
@@ -143,7 +143,7 @@ export class RecurringBookingsService {
           startsAt: MoreThan(now),
           startedAt: IsNull(),
         },
-        { status: 'cancelled', cancelledAt: now, cancelledBy: 'club' },
+        { status: 'cancelled', cancelledAt: now, cancelledBy: 'club', cancelledByUserId: userId },
       );
       await em.update(RecurringConflict, { recurringBookingId: id, resolved: false }, { resolved: true });
       return r.affected ?? 0;

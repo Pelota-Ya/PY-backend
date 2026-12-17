@@ -40,7 +40,7 @@ export function publicBookingView(b: Booking) {
 
 /**
  * Lo que ve el encargado en la agenda. `trust`: nivel ACTUAL de los clientes (faltazos, bloqueado…);
- * `customerTier` es la foto de cuando reservó (marca "Nuevo"). `userNames`: nombre de los encargados que la cambiaron.
+ * `customerTier` es la foto de cuando reservó (marca "Nuevo"). `userNames`: nombre de los encargados que la cambiaron o cancelaron.
  */
 export function panelBookingView(b: Booking, trust: Map<string, CustomerTrust>, userNames: Map<string, string>) {
   const t = b.customerId ? trust.get(b.customerId) : undefined;
@@ -71,6 +71,15 @@ export function panelBookingView(b: Booking, trust: Map<string, CustomerTrust>, 
     startedAt: b.startedAt?.toISOString() ?? null,
     endedAt: b.endedAt?.toISOString() ?? null,
     cancelReason: b.cancelReason,
+    /** Quién la canceló y cuándo. `byName`: el encargado, si fue el club (null si no se guardó o se borró el usuario). */
+    cancellation:
+      b.cancelledAt && b.cancelledBy
+        ? {
+            at: b.cancelledAt.toISOString(),
+            by: b.cancelledBy,
+            byName: (b.cancelledByUserId && userNames.get(b.cancelledByUserId)) || null,
+          }
+        : null,
     /** El jugador pidió este horario todas las semanas (solo reservas web). */
     recurringRequest: b.recurringRequest,
     /** Nombre que escribió quien reservó por la web (null en manuales y turnos fijos). */

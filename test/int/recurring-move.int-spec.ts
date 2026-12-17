@@ -43,6 +43,7 @@ describe('Panel: mover una fecha y editar desde una fecha', () => {
   let otherRuleId: string;
   let otherCourtId: string;
   let cookie: string;
+  let staffId: string;
   // Primera fecha: pasado mañana, para que ninguna fecha del test caiga en el pasado.
   const first = addLocalDays(instantToLocalDate(new Date(), TZ), 2);
   const dow = localDayOfWeek(first, TZ);
@@ -137,6 +138,7 @@ describe('Panel: mover una fecha y editar desde una fecha', () => {
 
     const passwordHash = await bcrypt.hash(PASSWORD, 4);
     const user = await ds.getRepository(User).save({ email: EMAIL, name: 'staff', passwordHash });
+    staffId = user.id;
     await ds.getRepository(ClubMember).save({ clubId: club.id, userId: user.id, role: 'staff' });
     const r = await http().post('/auth/login').send({ email: EMAIL, password: PASSWORD });
     cookie = (r.headers['set-cookie']?.[0] ?? '').split(';')[0];
@@ -313,10 +315,38 @@ describe('Panel: mover una fecha y editar desde una fecha', () => {
         .save({ clubId: club.id, name: 'Provisoria', sportCode: 'futbol5', slotMinutes: 60 });
       await openAllDay(temp.id, 10000);
       await move(rule.id, first, { courtId: temp.id });
-      await app.get(CourtDeletionService).delete(club.id, temp.id);
+      await app.get(CourtDeletionService).delete(club.id, staffId, temp.id);
       await runJob();
       const [row] = await rows(rule.id);
-      expect(row).toMatchObject({ occurrenceDate: first, status: 'cancelled', courtId: court1.id });
+      expect(row).toMatchObject({
+        occurrenceDate: first,
+        status: 'cancelled',
+        courtId: court1.id,
+        cancelledByUserId: staffId,
+      });
+    });
+
+    it('borrar la cancha no le carga a quien la borra una fecha que ya estaba cancelada', async () => {
+      const rule = await create();
+      const temp = await ds
+        .getRepository(Court)
+        .save({ clubId: club.id, name: 'Provisoria 2', sportCode: 'futbol5', slotMinutes: 60 });
+      await openAllDay(temp.id, 10000);
+      await move(rule.id, first, { courtId: temp.id });
+      expect((await post(`${rule.id}/skip`, { date: first })).status).toBe(201);
+      // Como las canceladas de antes de guardar el usuario.
+      await ds
+        .getRepository(Booking)
+        .update({ recurringBookingId: rule.id, occurrenceDate: first }, { cancelledByUserId: null });
+      const [before] = await rows(rule.id);
+      await app.get(CourtDeletionService).delete(club.id, staffId, temp.id);
+      const [after] = await rows(rule.id);
+      expect(after).toMatchObject({
+        courtId: court1.id,
+        cancelledAt: before.cancelledAt,
+        cancelledBy: 'club',
+        cancelledByUserId: null,
+      });
     });
 
     it('mover una fecha sin agendar no se traba con una reserva web del mismo cliente en esa cancha', async () => {
