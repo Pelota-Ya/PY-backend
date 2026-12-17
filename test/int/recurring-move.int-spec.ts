@@ -156,6 +156,38 @@ describe('Panel: mover una fecha y editar desde una fecha', () => {
   });
 
   describe('mover una fecha', () => {
+    it('la pasa a la madrugada de esa noche (franja hasta las 2), y después solo de cancha sin perder la hora', async () => {
+      const courts = ds.getRepository(Court);
+      const night = await courts.save({ clubId: club.id, name: 'Nocturna', sportCode: 'futbol5', slotMinutes: 60 });
+      const night2 = await courts.save({ clubId: club.id, name: 'Nocturna 2', sportCode: 'futbol5', slotMinutes: 60 });
+      await ds.getRepository(PriceRule).save(
+        [night.id, night2.id].flatMap((courtId) =>
+          [0, 1, 2, 3, 4, 5, 6].map((d) => ({ courtId, dayOfWeek: d, startMinute: h(18), endMinute: h(2), price: 30000 })),
+        ),
+      );
+      try {
+        const rule = await create({ courtId: night.id });
+        const r = await move(rule.id, week(1), { startMinute: h(25) });
+        expect(r.status).toBe(201);
+        expect(dateOf(r.body, week(1))).toMatchObject({
+          startsAt: at(week(1), h(25)),
+          endsAt: at(week(1), h(26)),
+          moved: true,
+        });
+        // Sin mandar la hora, sigue en la madrugada (no salta a la 01:00 del mismo día, que está cerrado).
+        const r2 = await move(rule.id, week(1), { courtId: night2.id });
+        expect(r2.status).toBe(201);
+        expect(dateOf(r2.body, week(1))).toMatchObject({ startsAt: at(week(1), h(25)), courtId: night2.id });
+        // Más allá de lo que abre esa noche, no.
+        expect((await move(rule.id, week(1), { startMinute: h(26) })).body.code).toBe('OUTSIDE_HOURS');
+        expect((await move(rule.id, week(1), { startMinute: 2880 })).status).toBe(400);
+      } finally {
+        await ds.getRepository(Booking).delete({ clubId: club.id });
+        await ds.getRepository(RecurringBooking).delete({ clubId: club.id });
+        await courts.delete([night.id, night2.id]);
+      }
+    });
+
     it('cambia solo esa fecha, y el job no vuelve a agendar la hora original', async () => {
       const rule = await create();
       const r = await move(rule.id, week(1), { startMinute: h(22), courtId: court2.id });
