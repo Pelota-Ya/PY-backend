@@ -279,7 +279,9 @@ describe('Panel: canchas y precios', () => {
         pastBookings: 3,
         upcomingBlocks: 1,
         upcoming: [{ id: upcomingId, customerName: 'Ana Borrada', customerPhone: '+5491164000003' }],
-        recurring: [{ dayOfWeek: 2, startMinute: h(21), customerName: 'Los del martes' }],
+        recurring: [
+          { dayOfWeek: 2, startMinute: h(21), customerName: 'Los del martes', customerPhone: '+5491164000004' },
+        ],
       });
     });
 

@@ -32,8 +32,15 @@ export interface CourtDeletion {
   }[];
   /** Bloqueos por venir (lluvia, torneo…) que se borran. */
   upcomingBlocks: number;
-  /** Turnos fijos activos que dejan de existir. */
-  recurring: { id: string; dayOfWeek: number; startMinute: number; label: string | null; customerName: string }[];
+  /** Turnos fijos activos que dejan de existir. Con el teléfono: al jugador se le avisa que su turno fijo se termina. */
+  recurring: {
+    id: string;
+    dayOfWeek: number;
+    startMinute: number;
+    label: string | null;
+    customerName: string;
+    customerPhone: string;
+  }[];
 }
 
 /**
@@ -130,6 +137,7 @@ export class CourtDeletionService {
         startMinute: r.startMinute,
         label: r.label,
         customerName: r.customer.name,
+        customerPhone: r.customer.phoneE164,
       })),
     };
   }
