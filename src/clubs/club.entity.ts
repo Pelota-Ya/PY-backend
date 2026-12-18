@@ -81,4 +81,8 @@ export class Club extends BaseEntity {
   /** Último día de la prueba gratis (YYYY-MM-DD, día local del club). Null: todavía no se cargó. */
   @Column({ type: 'date', nullable: true })
   trialEndsOn!: string | null;
+
+  /** Desde cuándo se anotan los cobros: los turnos de antes no figuran como deuda. */
+  @Column({ type: 'timestamptz', default: () => 'now()' })
+  paymentsSince!: Date;
 }

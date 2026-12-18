@@ -4,7 +4,7 @@
  *
  * Borra y recrea "Club E2E" (slug club-e2e, piloto, dos canchas abiertas todos los días de 0 a 24) con su dueña, y
  * deja un superadmin sin 2FA configurado (la prueba del admin recorre la configuración). También un cliente con 2
- * faltazos recientes (lo usa la prueba de confianza del panel) y borra los clubes que dio de alta la prueba del admin
+ * faltazos recientes (lo usa la prueba de confianza del panel), dos turnos jugados sin cobrar (los de cobros) y borra los clubes que dio de alta la prueba del admin
  * (link `e2e-…`). Las contraseñas se generan al
  * azar en cada corrida y se escriben, con los ids, en el archivo que se pasa: lo leen las pruebas.
  */
@@ -27,6 +27,8 @@ export const E2E_SLUG = 'club-e2e';
 const OWNER_EMAIL = 'duena@e2e.pelotaya.com.ar';
 const ADMIN_EMAIL = 'admin@e2e.pelotaya.com.ar';
 const STRIKES_CUSTOMER = { name: 'Jugador Faltón', phone: '+5491100009999' };
+
+const DEBT_CUSTOMER = { name: 'Equipo Deudor', phone: '+5491100008888' };
 
 const password = () => randomBytes(18).toString('base64url');
 
@@ -81,6 +83,7 @@ async function main() {
         phone: '+5491100000000',
         timezone: 'America/Argentina/Buenos_Aires',
         lifecycle: 'pilot',
+        paymentsSince: new Date(Date.now() - 30 * 86_400_000),
         notes: 'Club de las pruebas E2E. Se borra y se recrea en cada corrida.',
       }),
     );
@@ -101,7 +104,10 @@ async function main() {
 
     // De confianza y con dos "no vino" en los últimos 90 días: al quitarle la confianza queda bloqueado.
     const strikesCustomer = await em.save(
-      em.create(Customer, { clubId: club.id, name: STRIKES_CUSTOMER.name, phoneE164: STRIKES_CUSTOMER.phone,
+      em.create(Customer, {
+        clubId: club.id,
+        name: STRIKES_CUSTOMER.name,
+        phoneE164: STRIKES_CUSTOMER.phone,
         trustOverride: 'trusted',
       }),
     );
@@ -124,10 +130,35 @@ async function main() {
       );
     }
 
+    // Jugados y sin cobrar: $30.000 de fútbol 5 (10 jugadores) ayer y $24.000 de pádel (4) anteayer.
+    const debtCustomer = await em.save(
+      em.create(Customer, { clubId: club.id, name: DEBT_CUSTOMER.name, phoneE164: DEBT_CUSTOMER.phone }),
+    );
+    for (const [court, daysAgo, minutes, price] of [
+      [courts[0], 1, 60, 30000],
+      [courts[1], 2, 90, 24000],
+    ] as const) {
+      const startsAt = new Date(Math.floor(Date.now() / 3_600_000) * 3_600_000 - daysAgo * 86_400_000);
+      await em.save(
+        em.create(Booking, {
+          clubId: club.id,
+          courtId: court.id,
+          customerId: debtCustomer.id,
+          startsAt,
+          endsAt: new Date(startsAt.getTime() + minutes * 60_000),
+          price,
+          kind: 'booking',
+          source: 'manual',
+          status: 'completed',
+        }),
+      );
+    }
+
     return {
       club: { id: club.id, slug: club.slug, name: club.name },
       courts,
       strikesCustomer: { name: STRIKES_CUSTOMER.name },
+      debtCustomer: { name: DEBT_CUSTOMER.name },
       owner: { email: owner.email, password: ownerPassword },
       admin: { email: admin.email, password: adminPassword },
     };
