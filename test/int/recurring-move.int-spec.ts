@@ -10,6 +10,7 @@ import * as bcrypt from 'bcryptjs';
 import cookieParser from 'cookie-parser';
 import request from 'supertest';
 import { DataSource, In } from 'typeorm';
+import { AdminAudit } from '@/admin/admin-audit.entity';
 import { AppModule } from '@/app.module';
 import { addLocalDays, instantToLocalDate, localDayOfWeek, localToInstant } from '@/availability/core/local-time';
 import { Booking } from '@/bookings/booking.entity';
@@ -96,6 +97,8 @@ describe('Panel: mover una fecha y editar desde una fecha', () => {
       .save([0, 1, 2, 3, 4, 5, 6].map((d) => ({ courtId, dayOfWeek: d, startMinute: h(9), endMinute: 0, price })));
 
   const clean = async () => {
+    const users = await ds.getRepository(User).findBy({ email: EMAIL });
+    if (users.length) await ds.getRepository(AdminAudit).delete({ actorUserId: In(users.map((u) => u.id)) });
     await ds.getRepository(Club).delete({ slug: In(SLUGS) });
     await ds.getRepository(User).delete({ email: EMAIL });
   };
@@ -160,11 +163,19 @@ describe('Panel: mover una fecha y editar desde una fecha', () => {
       const courts = ds.getRepository(Court);
       const night = await courts.save({ clubId: club.id, name: 'Nocturna', sportCode: 'futbol5', slotMinutes: 60 });
       const night2 = await courts.save({ clubId: club.id, name: 'Nocturna 2', sportCode: 'futbol5', slotMinutes: 60 });
-      await ds.getRepository(PriceRule).save(
-        [night.id, night2.id].flatMap((courtId) =>
-          [0, 1, 2, 3, 4, 5, 6].map((d) => ({ courtId, dayOfWeek: d, startMinute: h(18), endMinute: h(2), price: 30000 })),
-        ),
-      );
+      await ds
+        .getRepository(PriceRule)
+        .save(
+          [night.id, night2.id].flatMap((courtId) =>
+            [0, 1, 2, 3, 4, 5, 6].map((d) => ({
+              courtId,
+              dayOfWeek: d,
+              startMinute: h(18),
+              endMinute: h(2),
+              price: 30000,
+            })),
+          ),
+        );
       try {
         const rule = await create({ courtId: night.id });
         const r = await move(rule.id, week(1), { startMinute: h(25) });
@@ -347,7 +358,7 @@ describe('Panel: mover una fecha y editar desde una fecha', () => {
         .save({ clubId: club.id, name: 'Provisoria', sportCode: 'futbol5', slotMinutes: 60 });
       await openAllDay(temp.id, 10000);
       await move(rule.id, first, { courtId: temp.id });
-      await app.get(CourtDeletionService).delete(club.id, staffId, temp.id);
+      await app.get(CourtDeletionService).delete(club.id, { userId: staffId, ip: '127.0.0.1' }, temp.id);
       await runJob();
       const [row] = await rows(rule.id);
       expect(row).toMatchObject({
@@ -371,7 +382,7 @@ describe('Panel: mover una fecha y editar desde una fecha', () => {
         .getRepository(Booking)
         .update({ recurringBookingId: rule.id, occurrenceDate: first }, { cancelledByUserId: null });
       const [before] = await rows(rule.id);
-      await app.get(CourtDeletionService).delete(club.id, staffId, temp.id);
+      await app.get(CourtDeletionService).delete(club.id, { userId: staffId, ip: '127.0.0.1' }, temp.id);
       const [after] = await rows(rule.id);
       expect(after).toMatchObject({
         courtId: court1.id,

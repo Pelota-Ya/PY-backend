@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Post, Put, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Ip, Param, ParseUUIDPipe, Post, Put, UseGuards } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { ClubAccessGuard } from '@/auth/club-access.guard';
@@ -63,8 +63,9 @@ export class PanelCourtsController {
     @Param('clubId', ParseUUIDPipe) clubId: string,
     @Param('courtId', ParseUUIDPipe) courtId: string,
     @CurrentUser() user: User,
+    @Ip() ip: string,
   ) {
-    return this.deletion.delete(clubId, user.id, courtId);
+    return this.deletion.delete(clubId, { userId: user.id, ip }, courtId);
   }
 
   private async one(clubId: string, id: string) {

@@ -10,6 +10,7 @@ import {
   MoreThanOrEqual,
   Not,
 } from 'typeorm';
+import { type Actor, audit } from '@/admin/admin-audit.entity';
 import { instantToLocalDate } from '@/availability/core/local-time';
 import { ACTIVE_STATUSES, Booking } from '@/bookings/booking.entity';
 import { Club } from '@/clubs/club.entity';
@@ -55,8 +56,11 @@ export class CourtDeletionService {
     return this.summary(this.ds.manager, clubId, courtId, now);
   }
 
-  /** Borra y devuelve lo que se borró, leído en la misma transacción (incluye un turno que entró recién). */
-  delete(clubId: string, userId: string, courtId: string, now = new Date()): Promise<CourtDeletion> {
+  /**
+   * Borra y devuelve lo que se borró, leído en la misma transacción (incluye un turno que entró recién). Queda en la
+   * auditoría quién la borró y cuánto se perdió: si soporte recibe "¿dónde están mis turnos?", ahí está la respuesta.
+   */
+  delete(clubId: string, actor: Actor, courtId: string, now = new Date()): Promise<CourtDeletion> {
     return this.ds.transaction(async (em) => {
       // Mismo orden de locks que el editor y el job de turnos fijos (primero las reglas, después la cancha): al revés,
       // Postgres corta uno por deadlock. Con la cancha lockeada, una reserva que entra espera y después falla.
@@ -88,9 +92,21 @@ export class CourtDeletionService {
          FROM recurring_bookings r
          WHERE r.id = b.recurring_booking_id AND r.court_id <> $1
            AND b.court_id = $1 AND b.club_id = $2 AND b.starts_at > $3`,
-        [courtId, clubId, now, userId],
+        [courtId, clubId, now, actor.userId],
       );
       await em.delete(Court, { id: courtId, clubId });
+      await audit(em, actor, {
+        action: 'court_deleted',
+        clubId,
+        detail: {
+          courtId,
+          courtName: summary.courtName,
+          pastBookings: summary.pastBookings,
+          upcomingBookings: summary.upcoming.length,
+          upcomingBlocks: summary.upcomingBlocks,
+          recurringBookings: summary.recurring.length,
+        },
+      });
       return summary;
     });
   }
