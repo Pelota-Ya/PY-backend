@@ -54,6 +54,10 @@ export class Booking extends BaseEntity {
   @Column({ type: 'int', nullable: true })
   price!: number | null;
 
+  /** Cuántos juegan, para dividir el precio. null = lo normal del deporte. */
+  @Column({ type: 'int', nullable: true })
+  players!: number | null;
+
   @Column({ type: 'varchar', default: 'confirmed' })
   status!: BookingStatus;
 
