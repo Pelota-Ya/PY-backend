@@ -34,6 +34,10 @@ export class Court extends BaseEntity {
   @Column({ default: true })
   active!: boolean;
 
+  /** El contador del panel arranca (y termina) solo a la hora del turno, sin marcar "Empezó". No se guarda en la reserva. */
+  @Column({ default: false })
+  autoStart!: boolean;
+
   @Column({ type: 'int', default: 0 })
   sortOrder!: number;
 
