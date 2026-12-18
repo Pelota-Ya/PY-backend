@@ -47,6 +47,7 @@ describe('Panel: canchas y precios', () => {
     get: (path: string) => http().get(path).set('Cookie', cookies[who]),
     post: (path: string, body: object) => http().post(path).set('Cookie', cookies[who]).send(body),
     put: (path: string, body: object) => http().put(path).set('Cookie', cookies[who]).send(body),
+    patch: (path: string, body: object) => http().patch(path).set('Cookie', cookies[who]).send(body),
     delete: (path: string) => http().delete(path).set('Cookie', cookies[who]),
   });
   const courts = () => `/clubs/${club.id}/courts`;
@@ -116,6 +117,29 @@ describe('Panel: canchas y precios', () => {
     expect((await as('staff').get(courts())).status).toBe(200);
     expect((await as('staff').put(`${courts()}/${courtId}`, body())).status).toBe(403);
     expect((await as('staff').post(courts(), { id: randomUUID(), ...body() })).status).toBe(403);
+  });
+
+  it('el dueño elige que el contador arranque solo; editar la cancha no lo cambia', async () => {
+    const path = `${courts()}/auto-start`;
+    expect((await as('owner').get(courts())).body[0].autoStart).toBe(false);
+    const r = await as('owner').patch(path, { courtIds: [courtId], autoStart: true });
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual([expect.objectContaining({ id: courtId, autoStart: true })]);
+    const edited = await as('owner').put(`${courts()}/${courtId}`, body());
+    expect(edited.body.autoStart).toBe(true);
+    const agenda = await as('staff').get(`/clubs/${club.id}/agenda?date=2030-01-10`);
+    expect(agenda.body.courts[0].autoStart).toBe(true);
+    expect((await as('staff').patch(path, { courtIds: [courtId], autoStart: false })).status).toBe(403);
+    expect((await as('owner').patch(path, { courtIds: [], autoStart: false })).status).toBe(400);
+  });
+
+  it('con una cancha de otro club en la lista no cambia ninguna', async () => {
+    const r = await as('owner').patch(`${courts()}/auto-start`, {
+      courtIds: [courtId, otherCourt.id],
+      autoStart: false,
+    });
+    expect(r.status).toBe(404);
+    expect((await ds.getRepository(Court).findOneByOrFail({ id: courtId })).autoStart).toBe(true);
   });
 
   it('una cancha de otro club no existe para este panel', async () => {

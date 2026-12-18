@@ -225,6 +225,58 @@ describe('Empezó: hora real de inicio (Postgres)', () => {
     await outcomes.start(club, b.id, undefined, at('21:05'));
     await expect(outcomes.end(otherClub, b.id, at('22:10'))).rejects.toMatchObject({ response: { code: 'NOT_FOUND' } });
   });
+  it('en una cancha que arranca sola, "Terminó" vale sin "Empezó" y guarda la hora del turno', async () => {
+    const auto = await ds
+      .getRepository(Court)
+      .save({ clubId: club.id, name: 'Sola', sportCode: 'futbol5', slotMinutes: 60, autoStart: true });
+    const { b, at } = await booking({ courtId: auto.id });
+    await expect(outcomes.end(club, b.id, at('20:59'))).rejects.toMatchObject({ response: { code: 'NOT_STARTED' } });
+    const ended = await outcomes.end(club, b.id, at('21:40'));
+    expect({ startedAt: ended.startedAt, endedAt: ended.endedAt }).toEqual({
+      startedAt: at('21:00'),
+      endedAt: at('21:40'),
+    });
+  });
+
+  it('en una cancha que arranca sola, sacar el "Terminó" deja marcar "no vino"', async () => {
+    const auto = await ds
+      .getRepository(Court)
+      .save({ clubId: club.id, name: 'Sola 3', sportCode: 'futbol5', slotMinutes: 60, autoStart: true });
+    const { b, at } = await booking({ courtId: auto.id });
+    await outcomes.end(club, b.id, at('21:20'));
+    await outcomes.unstart(club, b.id);
+    expect((await outcomes.markNoShow(club, b.id, at('21:25'))).status).toBe('no_show');
+  });
+
+  it('si otro encargado marca la hora de inicio mientras se toca "Terminó", se respeta esa hora', async () => {
+    const auto = await ds
+      .getRepository(Court)
+      .save({ clubId: club.id, name: 'Sola 4', sportCode: 'futbol5', slotMinutes: 60, autoStart: true });
+    const { b, at } = await booking({ courtId: auto.id });
+    const stale = await ds.getRepository(Booking).findOneByOrFail({ id: b.id });
+    await outcomes.start(club, b.id, at('21:10'), at('21:15'));
+    const spy = jest
+      .spyOn(outcomes as unknown as { find: () => Promise<Booking> }, 'find')
+      .mockResolvedValueOnce(stale);
+    try {
+      const ended = await outcomes.end(club, b.id, at('21:40'));
+      expect({ startedAt: ended.startedAt, endedAt: ended.endedAt }).toEqual({
+        startedAt: at('21:10'),
+        endedAt: at('21:40'),
+      });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('que la cancha arranque sola no cuenta como "vino": se puede marcar "no vino"', async () => {
+    const auto = await ds
+      .getRepository(Court)
+      .save({ clubId: club.id, name: 'Sola 2', sportCode: 'futbol5', slotMinutes: 60, autoStart: true });
+    const { b, at } = await booking({ courtId: auto.id });
+    expect((await outcomes.markNoShow(club, b.id, at('21:20'))).status).toBe('no_show');
+  });
+
   it('si otro encargado deshace "Empezó" mientras se marca "Terminó", no queda un "Terminó" sin "Empezó"', async () => {
     const { b, at } = await booking();
     await outcomes.start(club, b.id, undefined, at('21:05'));
