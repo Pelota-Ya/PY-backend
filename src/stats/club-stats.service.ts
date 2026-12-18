@@ -64,6 +64,7 @@ export class ClubStatsService {
         status: b.status,
         kind: b.kind,
         source: b.source,
+        recurringBookingId: b.recurringBookingId,
         customerId: b.customerId,
         customerName: b.customer?.name ?? null,
       })),

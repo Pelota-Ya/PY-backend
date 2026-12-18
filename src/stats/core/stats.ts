@@ -37,6 +37,8 @@ export interface StatsBookingInput {
   status: BookingStatus;
   kind: BookingKind;
   source: BookingSource;
+  /** Si es una fecha de un turno fijo. La primera fecha de un pedido aprobado sigue con `source: 'web'`. */
+  recurringBookingId: string | null;
   customerId: string | null;
   customerName: string | null;
 }
@@ -172,10 +174,12 @@ export function computeStats(input: {
     if (j < 0) continue;
     const cell = cellOf(journeys[j].date, b.startsAt);
     const price = b.price ?? 0;
+    // Una fecha de turno fijo cuenta como fijo aunque haya entrado por la web (pedido aprobado) o a mano.
+    const source = b.recurringBookingId ? 'recurring' : b.source;
     count++;
-    bySource[b.source]++;
-    cell[b.source]++;
-    weeks[Math.floor(j / 7)][b.source]++;
+    bySource[source]++;
+    cell[source]++;
+    weeks[Math.floor(j / 7)][source]++;
     if (b.status === 'no_show') {
       noShows++;
       cell.noShows++;
