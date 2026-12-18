@@ -30,6 +30,7 @@ const booking = (over: Partial<StatsBookingInput> & { date: string; time: string
     status: 'confirmed',
     kind: 'booking',
     source: 'web',
+    recurringBookingId: null,
     customerId: 'cus-1',
     customerName: 'Martín Gómez',
     ...over,
@@ -115,6 +116,18 @@ describe('computeStats', () => {
     ]);
     expect(s.bySource).toEqual({ web: 1, manual: 1, recurring: 1 });
     expect(s.weeks).toEqual([{ from: '2026-12-01', to: '2026-12-02', web: 1, manual: 1, recurring: 1 }]);
+  });
+
+  it('una fecha de turno fijo cuenta como fijo aunque haya entrado por la web o a mano', () => {
+    // Al aprobar el pedido de la web, la reserva pasa a ser la primera fecha del turno fijo pero guarda su origen.
+    const s = run([
+      booking({ date: '2026-12-01', time: '20:00', source: 'web', recurringBookingId: 'rule-1' }),
+      booking({ date: '2026-12-02', time: '20:00', source: 'manual', recurringBookingId: 'rule-2' }),
+      booking({ date: '2026-12-02', time: '21:00', source: 'web' }),
+    ]);
+    expect(s.bySource).toEqual({ web: 1, manual: 0, recurring: 2 });
+    expect(s.weeks).toEqual([{ from: '2026-12-01', to: '2026-12-02', web: 1, manual: 0, recurring: 2 }]);
+    expect(s.heatmap.find((c) => c.hour === 20)).toMatchObject({ web: 0, manual: 0, recurring: 1 });
   });
 
   it('franja que cruza la medianoche: la madrugada es de la jornada anterior (hora 24) y su plata también', () => {
