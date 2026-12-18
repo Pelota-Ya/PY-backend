@@ -36,7 +36,7 @@ describe('Cobro de los turnos', () => {
   const http = () => request(app.getHttpServer());
   const as = (r: request.Test, who = 'staff') => r.set('Cookie', cookies[who]);
   const url = (b: Booking, rest = 'payments') => `/clubs/${club.id}/bookings/${b.id}/${rest}`;
-  const pay = (b: Booking, body: object, who = 'staff') => as(http().post(url(b)), who).send(body);
+  const pay = (b: Booking, body: object, who = 'staff') => as(http().post(url(b)), who).send({ expectedPaid: 0, ...body });
   const pending = async (q = '') => (await as(http().get(`/clubs/${club.id}/payments/pending${q}`)).expect(200)).body;
 
   /** Turno terminado hace unas horas, cada uno en su horario. */
@@ -113,7 +113,7 @@ describe('Cobro de los turnos', () => {
       playersLeft: 7,
       payments: [{ amount: 11400, method: 'transfer', players: 3, byName: 'Caro staff', voided: null }],
     });
-    const last = (await pay(b, { method: 'cash', players: 7 }).expect(201)).body;
+    const last = (await pay(b, { method: 'cash', players: 7, expectedPaid: 11400 }).expect(201)).body;
     expect(last.booking).toMatchObject({ paymentStatus: 'paid', paidAmount: 38000, dueAmount: 0, playerAmounts: [] });
     expect((await pending()).count).toBe(0);
   });
@@ -139,9 +139,13 @@ describe('Cobro de los turnos', () => {
     expect(r.body.booking).toMatchObject({ paymentStatus: 'paid', paidAmount: 20000, dueAmount: 0 });
   });
 
-  it('dos encargados que cobran a todos a la vez: se anota una sola vez', async () => {
+  it.each([
+    ['a todos', { players: 10 }],
+    ['a la mitad', { players: 5 }],
+    ['otro monto', { players: 5, amount: 20000 }],
+  ])('dos encargados que cobran a la vez (%s): se anota una sola vez', async (_, body) => {
     const b = await book();
-    const results = await Promise.all([1, 2].map(() => pay(b, { method: 'cash', players: 10 })));
+    const results = await Promise.all([1, 2].map(() => pay(b, { method: 'cash', ...body })));
     expect(results.map((r) => r.status).sort()).toEqual([201, 409]);
     expect(results.find((r) => r.status === 409)!.body.code).toBe('PAYMENT_CHANGED');
   });
@@ -171,7 +175,7 @@ describe('Cobro de los turnos', () => {
     const otherClub = await ds.getRepository(Club).findOneByOrFail({ slug: SLUGS[1] });
     const otherUrl = `/clubs/${otherClub.id}/bookings/${b.id}`;
     await as(http().post(`${otherUrl}/payments`), 'otro')
-      .send({ method: 'cash', players: 1 })
+      .send({ method: 'cash', players: 1, expectedPaid: 0 })
       .expect(404);
     await as(http().delete(`${otherUrl}/payments/${paymentId}`), 'otro').expect(404);
     await as(http().patch(`${otherUrl}/players`), 'otro')
@@ -187,6 +191,8 @@ describe('Cobro de los turnos', () => {
       { method: 'cash', players: 0 },
       { method: 'cash', players: 1, amount: 0 },
       { method: 'cash', players: 1, amount: 10.5 },
+      { method: 'cash', players: 1, expectedPaid: -1 },
+      { method: 'cash', players: 1, expectedPaid: undefined },
     ])
       await pay(b, body).expect(400);
   });

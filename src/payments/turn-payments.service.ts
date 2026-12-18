@@ -15,6 +15,8 @@ export const MAX_EARLIER = 100;
 export interface NewPayment {
   method: TurnPaymentMethod;
   players: number;
+  /** Lo pagado hasta ahora según quien cobra. */
+  expectedPaid: number;
   /** Sin monto: la parte de esos jugadores. Con monto: lo que dieron, aunque sea de más. */
   amount?: number;
 }
@@ -39,21 +41,17 @@ export class TurnPaymentsService {
       if (!isChargeable(b, club)) {
         throw new ApiError(HttpStatus.CONFLICT, 'NOT_CHARGEABLE', 'Este turno no se cobra. Actualizá la agenda.');
       }
-      let { amount } = input;
-      if (amount === undefined) {
-        const payments = await em.findBy(Payment, { bookingId });
-        const court = await em.findOneByOrFail(Court, { id: b.courtId });
-        amount = turnPayment(b.price!, b.players ?? defaultPlayers(court.sportCode), payments).amounts[
-          input.players - 1
-        ];
-        // Otro encargado anotó mientras tanto: no se cobra dos veces a los mismos.
-        if (amount === undefined) {
-          throw new ApiError(
-            HttpStatus.CONFLICT,
-            'PAYMENT_CHANGED',
-            'Alguien anotó otro pago de este turno. Fijate cuánto falta.',
-          );
-        }
+      const payments = await em.findBy(Payment, { bookingId });
+      const court = await em.findOneByOrFail(Court, { id: b.courtId });
+      const turn = turnPayment(b.price!, b.players ?? defaultPlayers(court.sportCode), payments);
+      const amount = input.amount ?? turn.amounts[input.players - 1];
+      // Otro encargado anotó mientras tanto, o es un reintento de uno que sí se guardó: no se cobra dos veces.
+      if (turn.paidAmount !== input.expectedPaid || amount === undefined) {
+        throw new ApiError(
+          HttpStatus.CONFLICT,
+          'PAYMENT_CHANGED',
+          'Cambió lo pagado de este turno. Fijate cuánto falta.',
+        );
       }
       return em.save(
         em.create(Payment, {

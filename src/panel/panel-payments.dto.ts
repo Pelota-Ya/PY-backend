@@ -14,6 +14,11 @@ export class CreatePaymentDto extends BookingPlayersDto {
   @IsIn(TURN_PAYMENT_METHODS, { message: 'Elegí efectivo o transferencia.' })
   method!: TurnPaymentMethod;
 
+  /** Lo que el panel mostraba como pagado: si ya no es eso, alguien anotó otro pago y no se suma de nuevo. */
+  @IsInt({ message: 'Actualizá la agenda y probá de nuevo.' })
+  @Min(0, { message: 'Actualizá la agenda y probá de nuevo.' })
+  expectedPaid!: number;
+
   /** Sin monto, la API calcula la parte de esos jugadores. */
   @IsOptional()
   @IsInt({ message: 'El monto tiene que ser en pesos, sin centavos.' })
