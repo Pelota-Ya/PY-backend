@@ -65,6 +65,7 @@ export class PanelAgendaController {
         name: court.name,
         sportCode: court.sportCode,
         slotMinutes: court.slotMinutes,
+        autoStart: court.autoStart,
         slots: slots.map((s) => ({
           startsAt: s.startsAt.toISOString(),
           endsAt: s.endsAt.toISOString(),

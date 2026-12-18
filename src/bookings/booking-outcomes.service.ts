@@ -3,6 +3,7 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager, type FindOptionsWhere, In, IsNull, MoreThan, Not } from 'typeorm';
 import type { Club } from '@/clubs/club.entity';
 import { ApiError, notFound } from '@/common/api-error';
+import { Court } from '@/courts/court.entity';
 import { CustomerTrustService } from '@/customers/customer-trust.service';
 import { Booking, type BookingStatus } from './booking.entity';
 
@@ -148,22 +149,31 @@ export class BookingOutcomesService {
   /**
    * "Terminó": se fueron y la cancha quedó libre. Solo un turno que empezó. Si ya estaba marcado, devuelve la hora
    * guardada (dos encargados a la vez no se pisan). No cambia el turno reservado ni la disponibilidad.
+   * En una cancha que arranca sola nadie marcó "Empezó": se guarda la hora del turno (jugaron, cuenta como "vino").
    */
-  async end(club: Club, bookingId: string, now = new Date()) {
+  async end(club: Club, bookingId: string, now = new Date()): Promise<Booking> {
     const b = await this.find(this.ds.manager, club, bookingId);
     if (b.kind !== 'booking') {
       throw new ApiError(HttpStatus.BAD_REQUEST, 'NOT_A_BOOKING', 'Los bloqueos no se terminan.');
     }
     this.checkAge(b, now, 'Terminó');
+    const autoStarted =
+      !b.startedAt &&
+      b.startsAt <= now &&
+      (await this.ds.getRepository(Court).existsBy({ id: b.courtId, autoStart: true }));
     try {
       return await this.transition(
         this.ds.manager,
         club,
         b.id,
         ['confirmed', 'completed'],
-        { endedAt: b.startedAt && now < b.startedAt ? b.startedAt : now },
+        autoStarted
+          ? { startedAt: b.startsAt, endedAt: now }
+          : { endedAt: b.startedAt && now < b.startedAt ? b.startedAt : now },
         // Condiciones en el mismo UPDATE: si otro encargado deshizo "Empezó" o ya marcó "Terminó", no se pisa.
-        { startedAt: Not(IsNull()), endedAt: IsNull() },
+        autoStarted
+          ? { startedAt: IsNull(), endedAt: IsNull(), startsAt: b.startsAt, courtId: b.courtId }
+          : { startedAt: Not(IsNull()), endedAt: IsNull() },
       );
     } catch (e) {
       const fresh = await this.find(this.ds.manager, club, b.id);
@@ -173,6 +183,8 @@ export class BookingOutcomesService {
       if (active && !fresh.startedAt) {
         throw new ApiError(HttpStatus.CONFLICT, 'NOT_STARTED', 'Ese turno todavía no empezó: marcá "Empezó" primero.');
       }
+      // Otro encargado marcó a qué hora empezaron mientras tanto: ahora es un "Terminó" común.
+      if (active && autoStarted) return this.end(club, bookingId, now);
       throw e;
     }
   }

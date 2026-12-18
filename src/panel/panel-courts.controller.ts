@@ -1,11 +1,12 @@
-import { Body, Controller, Delete, Get, Ip, Param, ParseUUIDPipe, Post, Put, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Ip, Param, ParseUUIDPipe, Patch, Post, Put, UseGuards } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { DataSource } from 'typeorm';
+import { DataSource, In } from 'typeorm';
 import { ClubAccessGuard } from '@/auth/club-access.guard';
 import { ClubRoles, CurrentUser } from '@/auth/decorators';
+import { notFound } from '@/common/api-error';
 import { CourtDeletionService } from '@/courts/court-deletion.service';
 import { CourtEditorService } from '@/courts/court-editor.service';
-import { CreateCourtDto, PanelUpdateCourtDto } from '@/courts/court.dto';
+import { CourtsAutoStartDto, CreateCourtDto, PanelUpdateCourtDto } from '@/courts/court.dto';
 import { Court } from '@/courts/court.entity';
 import type { User } from '@/users/user.entity';
 
@@ -34,6 +35,20 @@ export class PanelCourtsController {
   async create(@Param('clubId', ParseUUIDPipe) clubId: string, @Body() dto: CreateCourtDto) {
     await this.ds.transaction((em) => this.editor.create(em, clubId, dto));
     return this.one(clubId, dto.id);
+  }
+
+  /** Cómo empieza el contador de los turnos. Todas o ninguna: si una cancha no es del club, no cambia nada. */
+  @ClubRoles('owner')
+  @Patch('auto-start')
+  async setAutoStart(
+    @Param('clubId', ParseUUIDPipe) clubId: string,
+    @Body() { courtIds, autoStart }: CourtsAutoStartDto,
+  ) {
+    await this.ds.transaction(async (em) => {
+      const r = await em.getRepository(Court).update({ id: In(courtIds), clubId }, { autoStart });
+      if (r.affected !== courtIds.length) throw notFound('No encontramos esa cancha. Actualizá la página.');
+    });
+    return this.list(clubId);
   }
 
   @ClubRoles('owner')
@@ -84,6 +99,7 @@ function panelCourtView(c: Court) {
     sportCode: c.sportCode,
     slotMinutes: c.slotMinutes,
     active: c.active,
+    autoStart: c.autoStart,
     priceRules: c.priceRules
       .sort((a, b) => a.dayOfWeek - b.dayOfWeek || a.startMinute - b.startMinute)
       .map((r) => ({

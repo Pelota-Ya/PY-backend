@@ -2,6 +2,7 @@ import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayMinSize,
+  ArrayUnique,
   IsArray,
   IsBoolean,
   IsIn,
@@ -87,4 +88,17 @@ export class PanelUpdateCourtDto extends CourtDto {
   @IsOptional()
   @IsBoolean()
   confirmOutside?: boolean;
+}
+
+/** Cómo empieza el contador: una cancha, varias o todas en un solo guardado. */
+export class CourtsAutoStartDto {
+  @IsArray()
+  @ArrayMinSize(1, { message: 'Elegí al menos una cancha.' })
+  @ArrayMaxSize(100)
+  @ArrayUnique()
+  @IsUUID('4', { each: true })
+  courtIds!: string[];
+
+  @IsBoolean()
+  autoStart!: boolean;
 }
