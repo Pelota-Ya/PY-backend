@@ -10,6 +10,7 @@ import * as bcrypt from 'bcryptjs';
 import cookieParser from 'cookie-parser';
 import request from 'supertest';
 import { DataSource, In } from 'typeorm';
+import { AdminAudit } from '@/admin/admin-audit.entity';
 import { AppModule } from '@/app.module';
 import { localToInstant } from '@/availability/core/local-time';
 import { Booking } from '@/bookings/booking.entity';
@@ -59,6 +60,8 @@ describe('Panel: canchas y precios', () => {
   });
 
   const clean = async () => {
+    const users = await ds.getRepository(User).findBy({ email: In([mail('owner'), mail('staff')]) });
+    if (users.length) await ds.getRepository(AdminAudit).delete({ actorUserId: In(users.map((u) => u.id)) });
     await ds.getRepository(Club).delete({ slug: In(SLUGS) });
     await ds.getRepository(User).delete({ email: In([mail('owner'), mail('staff')]) });
   };
@@ -311,6 +314,22 @@ describe('Panel: canchas y precios', () => {
       expect((await as('owner').delete(`${courts()}/${doomed.id}`)).status).toBe(404);
       const moved = await ds.getRepository(Booking).findOneByOrFail({ id: movedId });
       expect(moved).toMatchObject({ status: 'confirmed', recurringBookingId: null });
+      // Queda registrado quién la borró y cuánto se perdió; el 404 del reintento no suma otra entrada.
+      const owner = await ds.getRepository(User).findOneByOrFail({ email: mail('owner') });
+      const audits = await ds.getRepository(AdminAudit).findBy({ clubId: club.id, action: 'court_deleted' });
+      expect(audits).toEqual([
+        expect.objectContaining({
+          actorUserId: owner.id,
+          detail: {
+            courtId: doomed.id,
+            courtName: 'Cancha Vieja',
+            pastBookings: 3,
+            upcomingBookings: 1,
+            upcomingBlocks: 1,
+            recurringBookings: 1,
+          },
+        }),
+      ]);
     });
 
     it('una reserva que llega cuando la cancha ya no está da un error claro, no un 500', async () => {

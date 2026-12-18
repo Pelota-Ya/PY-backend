@@ -22,6 +22,8 @@ export type AuditAction =
   | 'staff_link_created'
   | 'staff_removed'
   | 'staff_stats_access'
+  // Desde el panel: el dueño borra una cancha con todos sus turnos (no hay vuelta atrás).
+  | 'court_deleted'
   // Cobro a los clubes (billing).
   | 'trial_set'
   | 'payment_registered'
