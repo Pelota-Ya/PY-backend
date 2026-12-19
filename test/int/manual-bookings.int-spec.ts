@@ -293,4 +293,175 @@ describe('Turnos manuales del panel', () => {
       }
     });
   });
+  describe('el mismo pedido llega dos veces (el panel cortó a los 10 s y el encargado tocó "Guardar" de nuevo)', () => {
+    let court2: Court;
+    beforeAll(async () => {
+      court2 = await ds
+        .getRepository(Court)
+        .save({ clubId: club.id, name: 'C2', sportCode: 'futbol5', slotMinutes: 60 });
+      await ds.getRepository(PriceRule).save(
+        [0, 1, 2, 3, 4, 5, 6].map((d) => ({
+          courtId: court2.id,
+          dayOfWeek: d,
+          startMinute: 9 * 60,
+          endMinute: 23 * 60,
+          price: 30000,
+        })),
+      );
+    });
+
+    const keyed = (key: string, courtId: string, date: string, hour: number, kind: 'booking' | 'block' = 'booking') => {
+      const startsAt = at(date, hour);
+      return service.createManual(
+        club,
+        null,
+        {
+          kind,
+          courtId,
+          startsAt,
+          endsAt: new Date(startsAt.getTime() + 3600_000),
+          customerName: 'Cliente Repetido',
+          customerPhone: '11 6400-0077',
+          blockReason: 'Lluvia',
+          idempotencyKey: key,
+        },
+        now,
+      );
+    };
+    const countWithKey = (key: string) => ds.getRepository(Booking).countBy({ clubId: club.id, idempotencyKey: key });
+
+    it('con la misma clave y el mismo pedido, devuelve la reserva que ya se creó', async () => {
+      const key = randomUUID();
+      const first = await keyed(key, court.id, '2026-12-05', 19);
+      const again = await keyed(key, court.id, '2026-12-05', 19);
+      expect(again.id).toBe(first.id);
+      expect(again.customer?.name).toBe('Cliente Repetido');
+      expect(await countWithKey(key)).toBe(1);
+    });
+
+    it('con la misma clave en otra cancha, no crea otra: avisa dónde quedó la primera', async () => {
+      const key = randomUUID();
+      await keyed(key, court.id, '2026-12-05', 21);
+      await expect(keyed(key, court2.id, '2026-12-05', 21)).rejects.toMatchObject({
+        response: {
+          code: 'ALREADY_SAVED',
+          statusCode: 409,
+          message: 'Este turno ya se había guardado en C1, el 05/12 a las 21:00. Revisalo en la agenda.',
+        },
+      });
+      expect(await countWithKey(key)).toBe(1);
+    });
+
+    it('sirve también para los bloqueos', async () => {
+      const key = randomUUID();
+      const first = await keyed(key, court2.id, '2026-12-06', 15, 'block');
+      await expect(keyed(key, court2.id, '2026-12-06', 15, 'block')).resolves.toMatchObject({ id: first.id });
+    });
+
+    it('doble toque: dos envíos iguales a la vez dejan una sola reserva y los dos reciben la misma', async () => {
+      const key = randomUUID();
+      // El perdedor choca con el turno del ganador (SLOT_TAKEN) o con el índice de la clave: en los dos casos la encuentra.
+      const results = await Promise.allSettled([
+        keyed(key, court.id, '2026-12-07', 18),
+        keyed(key, court.id, '2026-12-07', 18),
+      ]);
+      expect(results.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled']);
+      const ids = results.map((r) => (r as PromiseFulfilledResult<Booking>).value.id);
+      expect(ids[0]).toBe(ids[1]);
+      expect(await countWithKey(key)).toBe(1);
+    });
+
+    it('a la vez con la misma clave en canchas distintas: entra uno y el otro recibe ALREADY_SAVED', async () => {
+      const key = randomUUID();
+      const results = await Promise.allSettled([
+        keyed(key, court.id, '2026-12-07', 20),
+        keyed(key, court2.id, '2026-12-07', 20),
+      ]);
+      const failed = results.filter((r) => r.status === 'rejected');
+      expect(failed).toHaveLength(1);
+      expect(failed[0].reason).toMatchObject({ response: { code: 'ALREADY_SAVED' } });
+      expect(await countWithKey(key)).toBe(1);
+    });
+
+    it('la misma clave en otro club crea su propia reserva: nunca devuelve la de este club', async () => {
+      const key = randomUUID();
+      const mine = await keyed(key, court.id, '2026-12-08', 10);
+      const other = await ds
+        .getRepository(Club)
+        .save({ name: 'Club Otro Manual', slug: `${SLUG}-otro`, address: '-', city: '-', lifecycle: 'pilot' });
+      try {
+        const otherCourt = await ds
+          .getRepository(Court)
+          .save({ clubId: other.id, name: 'X1', sportCode: 'futbol5', slotMinutes: 60 });
+        await ds.getRepository(PriceRule).save(
+          [0, 1, 2, 3, 4, 5, 6].map((d) => ({
+            courtId: otherCourt.id,
+            dayOfWeek: d,
+            startMinute: 9 * 60,
+            endMinute: 23 * 60,
+            price: 20000,
+          })),
+        );
+        const startsAt = at('2026-12-08', 10);
+        const theirs = await service.createManual(
+          other,
+          null,
+          {
+            kind: 'booking',
+            courtId: otherCourt.id,
+            startsAt,
+            endsAt: new Date(startsAt.getTime() + 3600_000),
+            customerName: 'Cliente Repetido',
+            customerPhone: '11 6400-0077',
+            idempotencyKey: key,
+          },
+          now,
+        );
+        expect(theirs.id).not.toBe(mine.id);
+        expect(theirs.clubId).toBe(other.id);
+        expect(await countWithKey(key)).toBe(1);
+      } finally {
+        await ds.getRepository(Club).delete({ id: other.id });
+      }
+    });
+
+    it('si después del corte corrige el celular, no pisa nada en silencio: avisa que se guardó con otros datos', async () => {
+      const key = randomUUID();
+      await keyed(key, court.id, '2026-12-10', 12);
+      const startsAt = at('2026-12-10', 12);
+      await expect(
+        service.createManual(
+          club,
+          null,
+          {
+            kind: 'booking',
+            courtId: court.id,
+            startsAt,
+            endsAt: new Date(startsAt.getTime() + 3600_000),
+            customerName: 'Cliente Repetido',
+            customerPhone: '11 6400-0078',
+            idempotencyKey: key,
+          },
+          now,
+        ),
+      ).rejects.toMatchObject({
+        response: { code: 'ALREADY_SAVED', message: expect.stringMatching(/con otros datos/) },
+      });
+      expect(await countWithKey(key)).toBe(1);
+    });
+
+    it('si la cancelaron entre medio, no la devuelve como guardada', async () => {
+      const key = randomUUID();
+      const first = await keyed(key, court.id, '2026-12-10', 15);
+      await ds.getRepository(Booking).update({ id: first.id }, { status: 'cancelled', cancelledAt: now });
+      await expect(keyed(key, court.id, '2026-12-10', 15)).rejects.toMatchObject({
+        response: { code: 'SAVED_THEN_CANCELLED', statusCode: 409 },
+      });
+    });
+
+    it('sin clave, cada envío es un pedido nuevo (como hasta ahora)', async () => {
+      await manual('2026-12-09', 10);
+      await expect(manual('2026-12-09', 10)).rejects.toMatchObject({ response: { code: 'SLOT_TAKEN' } });
+    });
+  });
 });
