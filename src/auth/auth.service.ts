@@ -17,7 +17,7 @@ export const MAX_FAILED_LOGINS = 10;
 
 // Hash de una contraseña aleatoria: si el email no existe se compara igual contra este, así la respuesta
 // tarda lo mismo y no revela qué emails están registrados.
-const DUMMY_HASH = bcrypt.hashSync(randomBytes(32).toString('hex'), BCRYPT_ROUNDS);
+export const DUMMY_HASH = bcrypt.hashSync(randomBytes(32).toString('hex'), BCRYPT_ROUNDS);
 
 /** Mismo mensaje si no existe o si la contraseña está mal (no revelar qué emails existen). */
 export const badCredentials = () =>
@@ -57,7 +57,7 @@ export class AuthService {
    * Anota el intento como fallido antes de mirar la contraseña (entrar bien borra la cuenta). Así, con muchos pedidos
    * en paralelo, el tope se respeta sin tener una transacción abierta mientras calcula bcrypt.
    */
-  private async countAttempt(email: string): Promise<void> {
+  async countAttempt(email: string): Promise<void> {
     await this.users.manager.transaction(async (em) => {
       await em.query(`SELECT pg_advisory_xact_lock(hashtext('login:' || lower($1)))`, [email]);
       // Limpia los de todos. SKIP LOCKED: dos logins a la vez no se esperan ni se traban por los mismos vencidos.
@@ -93,13 +93,17 @@ export class AuthService {
     return this.jwt.signAsync(payload, { jwtid: randomUUID() });
   }
 
-  /** Anula esta sesión (panel o admin) en el servidor: una copia del token deja de servir. Las otras siguen. */
-  async revokeSession(token: unknown): Promise<void> {
+  /**
+   * Anula esta sesión en el servidor: una copia del token deja de servir. Las otras siguen.
+   * `keepDays`: para sesiones que se renuevan con el mismo id (jugador), donde otra copia puede vencer después que esta.
+   */
+  async revokeSession(token: unknown, keepDays?: number): Promise<void> {
     if (typeof token !== 'string') return;
     // Vencido o inventado: no hay nada que anular.
     const payload = await this.jwt.verifyAsync<SessionPayload>(token).catch(() => null);
     if (!payload?.jti || !payload.exp) return;
-    await this.revoked.upsert({ id: payload.jti, expiresAt: new Date(payload.exp * 1000) }, ['id']);
+    const expiresAt = new Date(keepDays ? Date.now() + keepDays * 24 * 3600_000 : payload.exp * 1000);
+    await this.revoked.upsert({ id: payload.jti, expiresAt }, ['id']);
     await this.revoked.delete({ expiresAt: LessThan(new Date()) });
   }
 
