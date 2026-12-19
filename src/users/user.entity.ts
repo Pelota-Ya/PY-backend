@@ -3,7 +3,7 @@ import { BaseEntity } from '@/common/base.entity';
 
 export type PlatformRole = 'superadmin' | 'support' | 'sales';
 
-/** Encargados y dueños de clubes, y el equipo de Pelota Ya (platformRole). Los jugadores NO tienen cuenta. */
+/** Encargados y dueños de clubes, y el equipo de Pelota Ya (platformRole). Los jugadores tienen su cuenta aparte (Player). */
 @Entity('users')
 export class User extends BaseEntity {
   @Column({ unique: true })

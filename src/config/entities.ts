@@ -13,6 +13,7 @@ import { CustomerOutcome } from '@/customers/customer-outcome.entity';
 import { VisitEvent } from '@/funnel/visit-event.entity';
 import { NotificationDismissal } from '@/notifications/notification-dismissal.entity';
 import { Payment } from '@/payments/payment.entity';
+import { Player } from '@/public/player/player.entity';
 import { RecurringBooking } from '@/recurring-bookings/recurring-booking.entity';
 import { RecurringConflict } from '@/recurring-bookings/recurring-conflict.entity';
 import { User } from '@/users/user.entity';
@@ -41,4 +42,5 @@ export const ENTITIES = [
   VisitEvent,
   ClubPayment,
   Payment,
+  Player,
 ];

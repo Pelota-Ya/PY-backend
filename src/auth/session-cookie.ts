@@ -2,7 +2,10 @@ import type { CookieOptions, Response } from 'express';
 import { env } from '@/config/env';
 import { ADMIN_SESSION_COOKIE, SESSION_COOKIE } from './auth.types';
 
-/** Cookie con el token: solo para el host de la API (sin domain), así el token no viaja a la web del jugador ni a otros subdominios. */
+/**
+ * Cookie con el token: sin domain, así queda solo en el host que respondió. La del panel y la del admin, en el de la API;
+ * la del jugador, en el de la web, que le pasa los pedidos de cuenta a la API (`/api/player`).
+ */
 export const sessionCookieOptions = (): CookieOptions => ({
   httpOnly: true,
   secure: env().NODE_ENV === 'production',
