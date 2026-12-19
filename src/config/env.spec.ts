@@ -49,6 +49,7 @@ describe('parseEnv: reglas de producción de Turnstile', () => {
       NODE_ENV: 'production',
       TURNSTILE_SECRET_KEY: '0x-real-secret',
       TURNSTILE_ALLOWED_HOSTNAMES: 'PelotaYa.com.ar, www.pelotaya.com.ar',
+      WEB_PROXY_SECRET: 's'.repeat(32),
       COOKIE_DOMAIN: '.pelotaya.com.ar',
     });
     expect(e.TURNSTILE_ALLOWED_HOSTNAMES).toEqual(['pelotaya.com.ar', 'www.pelotaya.com.ar']);
@@ -61,6 +62,7 @@ describe('parseEnv: COOKIE_DOMAIN', () => {
     NODE_ENV: 'production',
     TURNSTILE_SECRET_KEY: '0x-real-secret',
     TURNSTILE_ALLOWED_HOSTNAMES: 'pelotaya.com.ar',
+    WEB_PROXY_SECRET: 's'.repeat(32),
   };
 
   it('en local es opcional', () => {
@@ -77,6 +79,19 @@ describe('parseEnv: COOKIE_DOMAIN', () => {
 
   it('acepta el dominio con punto adelante', () => {
     expect(parseEnv({ ...prod, COOKIE_DOMAIN: '.pelotaya.com.ar' }).COOKIE_DOMAIN).toBe('.pelotaya.com.ar');
+  });
+});
+
+describe('parseEnv: WEB_PROXY_SECRET', () => {
+  const local = { ...base, TURNSTILE_SECRET_KEY: TEST_KEY };
+
+  it('en local es opcional, pero si está tiene que ser largo', () => {
+    expect(parseEnv({ ...local, WEB_PROXY_SECRET: '' }).WEB_PROXY_SECRET).toBeUndefined();
+    expect(() => parseEnv({ ...local, WEB_PROXY_SECRET: 'corto' })).toThrow(/WEB_PROXY_SECRET/);
+  });
+
+  it('en producción es obligatorio', () => {
+    expect(() => parseEnv({ ...local, NODE_ENV: 'production' })).toThrow(/WEB_PROXY_SECRET/);
   });
 });
 

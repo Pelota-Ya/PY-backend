@@ -8,6 +8,7 @@ import helmet from 'helmet';
 import { AppModule } from './app.module';
 import { ApiExceptionFilter } from './common/api-exception.filter';
 import { originCheck } from './common/origin-check';
+import { webProxyIp } from './common/web-proxy';
 import { env } from './config/env';
 
 async function bootstrap() {
@@ -15,6 +16,7 @@ async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
   // Sin esto, detrás del balanceador todos comparten la IP del proxy y el rate limit bloquea a todo el mundo.
   app.set('trust proxy', config.TRUST_PROXY_HOPS);
+  app.use('/public/player', webProxyIp(config.WEB_PROXY_SECRET));
   app.use(helmet());
   app.use(originCheck(config.CORS_ORIGINS));
   app.use(cookieParser());

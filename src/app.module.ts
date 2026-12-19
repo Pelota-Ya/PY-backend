@@ -47,6 +47,9 @@ import { PanelRecurringController } from './panel/panel-recurring.controller';
 import { PanelRecurringRequestsController } from './panel/panel-recurring-requests.controller';
 import { WebSafetyController } from './panel/web-safety.controller';
 import { ClubDirectoryService } from './public/club-directory.service';
+import { GoogleTokenService } from './public/player/google-token.service';
+import { PlayerAuthService } from './public/player/player-auth.service';
+import { PlayerController } from './public/player/player.controller';
 import { PublicController } from './public/public.controller';
 import { RecurringBookingsService } from './recurring-bookings/recurring-bookings.service';
 import { RecurringPreviewService } from './recurring-bookings/recurring-preview.service';
@@ -73,6 +76,7 @@ import { RecurringRequestsService } from './recurring-bookings/recurring-request
   controllers: [
     HealthController,
     PublicController,
+    PlayerController,
     PanelController,
     PanelAgendaController,
     PanelBlocksController,
@@ -98,6 +102,8 @@ import { RecurringRequestsService } from './recurring-bookings/recurring-request
     CustomerTrustService,
     TurnstileService,
     ClubDirectoryService,
+    PlayerAuthService,
+    GoogleTokenService,
     PublicBookingsService,
     PanelBookingsService,
     BookingMoverService,

@@ -33,6 +33,11 @@ const schema = z
       .optional(),
     /** Proxies delante de la API (balanceador del hosting). 0 en local. Nunca true: permitiría falsificar X-Forwarded-For. */
     TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
+    /**
+     * Secreto compartido con la web del jugador (mismo valor en los dos): con él la API le cree la IP real del jugador
+     * en la cuenta, que entra por el servidor de la web. Opcional en local, obligatorio en producción.
+     */
+    WEB_PROXY_SECRET: blankable(z.string().min(32, 'WEB_PROXY_SECRET tiene que tener al menos 32 caracteres')),
     /** Clave secreta de Cloudflare Turnstile (captcha al reservar). En local/CI, la clave de prueba de .env.example. */
     TURNSTILE_SECRET_KEY: z.string().min(1, 'Falta TURNSTILE_SECRET_KEY (ver .env.example)'),
     /** Dominios desde los que se aceptan captchas (ej. pelotaya.com.ar). Obligatorio en producción. */
@@ -47,6 +52,12 @@ const schema = z
               .filter(Boolean)
           : [],
       ),
+    /** Id de cliente de Google ("Continuar con Google" del jugador). Sin él, se entra solo con email. */
+    GOOGLE_CLIENT_ID: blankable(
+      z
+        .string()
+        .regex(/\.apps\.googleusercontent\.com$/, 'GOOGLE_CLIENT_ID tiene que terminar en .apps.googleusercontent.com'),
+    ),
     /**
      * Cómo le cobramos al club la suscripción (lo ve el dueño en "Mi plan"). Todas opcionales: lo que falte no se muestra.
      * shortcut: precio único para todos los clubes, mover a la base cuando haya planes distintos.
@@ -89,6 +100,14 @@ const schema = z
         path: ['COOKIE_DOMAIN'],
         message:
           'en producción hay que indicar el dominio de la cookie (ej. .pelotaya.com.ar); sin él, el panel no ve la sesión',
+      });
+    }
+    if (!e.WEB_PROXY_SECRET) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['WEB_PROXY_SECRET'],
+        message:
+          'en producción hace falta (el mismo valor que en la web); sin él, todos los jugadores comparten el límite',
       });
     }
     if (!e.TURNSTILE_ALLOWED_HOSTNAMES.length) {
