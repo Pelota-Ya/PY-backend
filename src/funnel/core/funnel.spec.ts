@@ -78,6 +78,13 @@ describe('embudo de reserva', () => {
     expect(f.paths.booked).toHaveLength(1);
   });
 
+  it('lo de la cuenta, después de reservar, no separa recorridos iguales', () => {
+    const f = computeFunnel([FULL, [...FULL, ...visit('account_offer_view', 'account_offer_tapped', 'account_ready')]]);
+    expect(f.paths.booked).toHaveLength(1);
+    expect(f.paths.booked[0].visits).toBe(2);
+    expect(JSON.stringify(f.paths)).not.toMatch(/account_/);
+  });
+
   it('sin visitas da todo en cero', () => {
     expect(computeFunnel([])).toMatchObject({ visits: 0, biggestLoss: null, reasons: [], contacts: [] });
     expect(counts([])).toEqual([0, 0, 0, 0, 0, 0]);
