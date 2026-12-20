@@ -6,6 +6,7 @@ import { AdminBillingController } from './admin-billing.controller';
 import { AdminClubsController } from './admin-clubs.controller';
 import { AdminClubsQueries } from './admin-clubs.queries';
 import { AdminClubsService } from './admin-clubs.service';
+import { AdminAccountOfferService } from './admin-account-offer.service';
 import { AdminFunnelController } from './admin-funnel.controller';
 import { AdminFunnelService } from './admin-funnel.service';
 import { AdminTwoFactorService } from './admin-two-factor.service';
@@ -14,6 +15,13 @@ import { AdminTwoFactorService } from './admin-two-factor.service';
 @Module({
   imports: [BillingModule],
   controllers: [AdminAuthController, AdminBillingController, AdminClubsController, AdminFunnelController],
-  providers: [AdminClubsQueries, AdminClubsService, AdminFunnelService, AdminTwoFactorService, CourtEditorService],
+  providers: [
+    AdminAccountOfferService,
+    AdminClubsQueries,
+    AdminClubsService,
+    AdminFunnelService,
+    AdminTwoFactorService,
+    CourtEditorService,
+  ],
 })
 export class AdminModule {}
