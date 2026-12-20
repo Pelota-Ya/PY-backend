@@ -1,11 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
-import { addLocalDays, instantToLocalDate } from '@/availability/core/local-time';
-import { ACCOUNT_OFFER_WEEKS, type AccountOfferWeek, fillWeeks, mondayOf } from '@/funnel/core/account-offer';
-
-/** La semana se arma con el día local de cada club, guardado en el evento; "hoy" se toma en la hora argentina. */
-const TEAM_TIMEZONE = 'America/Argentina/Buenos_Aires';
+import { instantToLocalDate } from '@/availability/core/local-time';
+import { ACCOUNT_OFFER_WEEKS, type AccountOfferWeek, NO_OFFER } from '@/funnel/core/account-offer';
+import { fillWeeks, firstWeekOf, TEAM_TIMEZONE } from '@/stats/core/weeks';
 
 /** Cuántos jugadores guardan sus datos en una cuenta después de reservar. Todos los clubes juntos y sin datos personales. */
 @Injectable()
@@ -14,7 +12,7 @@ export class AdminAccountOfferService {
 
   async weekly(now = new Date()) {
     const today = instantToLocalDate(now, TEAM_TIMEZONE);
-    const from = addLocalDays(mondayOf(today), -(ACCOUNT_OFFER_WEEKS - 1) * 7);
+    const from = firstWeekOf(today, ACCOUNT_OFFER_WEEKS);
     const rows: AccountOfferWeek[] = await this.ds.query(
       `SELECT to_char(date_trunc('week', day::timestamp), 'YYYY-MM-DD') AS week,
               count(DISTINCT (club_id, visit_id)) FILTER (WHERE name = 'account_offer_view')::int AS views,
@@ -25,6 +23,6 @@ export class AdminAccountOfferService {
        GROUP BY 1`,
       [from, today],
     );
-    return { weeks: fillWeeks(rows, today) };
+    return { weeks: fillWeeks(rows, today, ACCOUNT_OFFER_WEEKS, NO_OFFER) };
   }
 }

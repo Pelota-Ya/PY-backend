@@ -9,18 +9,27 @@ import { AdminClubsService } from './admin-clubs.service';
 import { AdminAccountOfferService } from './admin-account-offer.service';
 import { AdminFunnelController } from './admin-funnel.controller';
 import { AdminFunnelService } from './admin-funnel.service';
+import { AdminStatsController } from './admin-stats.controller';
+import { AdminWeeklyService } from './admin-weekly.service';
 import { AdminTwoFactorService } from './admin-two-factor.service';
 
 /** Rutas /admin/** para pelota-ya-admin. La sesión y los roles los resuelve AuthModule (global). */
 @Module({
   imports: [BillingModule],
-  controllers: [AdminAuthController, AdminBillingController, AdminClubsController, AdminFunnelController],
+  controllers: [
+    AdminAuthController,
+    AdminBillingController,
+    AdminClubsController,
+    AdminFunnelController,
+    AdminStatsController,
+  ],
   providers: [
     AdminAccountOfferService,
     AdminClubsQueries,
     AdminClubsService,
     AdminFunnelService,
     AdminTwoFactorService,
+    AdminWeeklyService,
     CourtEditorService,
   ],
 })
