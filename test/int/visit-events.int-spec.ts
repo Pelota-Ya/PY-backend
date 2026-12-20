@@ -171,6 +171,50 @@ describe('Métricas del embudo', () => {
       expect(row(other.id)).toMatchObject({ visits: 1, booked: 0, biggestLoss: { step: 'club_view', lost: 1 } });
     });
 
+    it('separa visitas y reservas de celular y de computadora, sumando todos los clubes', async () => {
+      // Una visita que reserva dos veces cuenta una visita y dos reservas.
+      await send(other.slug, body(['times_view', 'booked', 'booked'], { device: 'desktop' }));
+      type Row = { device: string; visits: number; booked: number; bookings: number };
+      const devices = async (query = ''): Promise<Row[]> => (await admin(`/admin/stats/funnel${query}`)).body.devices;
+      // La base local puede tener visitas de otros clubes: se mide la diferencia con y sin las de este test.
+      const withTest = await devices();
+      await ds.getRepository(VisitEvent).delete({ clubId: In([club.id, other.id]) });
+      const without = await devices();
+      const diff = withTest.map((d, i) => ({
+        device: d.device,
+        visits: d.visits - without[i].visits,
+        booked: d.booked - without[i].booked,
+        bookings: d.bookings - without[i].bookings,
+      }));
+      expect(diff).toEqual([
+        { device: 'mobile', visits: 3, booked: 1, bookings: 1 },
+        { device: 'desktop', visits: 2, booked: 1, bookings: 2 },
+      ]);
+      expect((await devices('?period=last_month')).map((d) => d.device)).toEqual(['mobile', 'desktop']);
+    });
+
+    it('cuenta por semana cuántas visitas vieron la oferta de cuenta, la tocaron y volvieron con la cuenta', async () => {
+      type Week = { week: string; views: number; tapped: number; ready: number };
+      const current = async (): Promise<Week> => {
+        const r = await admin('/admin/stats/account-offer');
+        expect(r.status).toBe(200);
+        expect(r.body.weeks).toHaveLength(8);
+        return r.body.weeks.at(-1);
+      };
+      // La base local puede tener visitas de otros clubes: se mide la diferencia con y sin las de este test.
+      const without = await current();
+      const offer = ['booked', 'account_offer_view', 'account_offer_view', 'account_offer_tapped', 'account_ready'];
+      await send(club.slug, body(offer));
+      await send(other.slug, body(['booked', 'account_offer_view']));
+      const withTest = await current();
+      expect({
+        views: withTest.views - without.views,
+        tapped: withTest.tapped - without.tapped,
+        ready: withTest.ready - without.ready,
+      }).toEqual({ views: 2, tapped: 1, ready: 1 });
+      expect((await http().get('/admin/stats/account-offer')).status).toBe(401);
+    });
+
     it('el detalle da los pasos, y se puede separar celular de computadora', async () => {
       const visits = async (query: string) => {
         const r = await admin(`/admin/clubs/${club.id}/funnel${query}`);

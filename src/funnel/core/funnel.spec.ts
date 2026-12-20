@@ -1,5 +1,5 @@
 import type { ConfirmError, VisitEventName } from './events';
-import { biggestLoss, computeFunnel, countSteps, type VisitLog } from './funnel';
+import { biggestLoss, computeFunnel, countDevices, countSteps, type VisitLog } from './funnel';
 
 const visit = (...events: (VisitEventName | ConfirmError)[]): VisitLog => {
   const errors = ['bad_phone', 'slot_taken'];
@@ -78,8 +78,25 @@ describe('embudo de reserva', () => {
     expect(f.paths.booked).toHaveLength(1);
   });
 
+  it('lo de la cuenta, después de reservar, no separa recorridos iguales', () => {
+    const f = computeFunnel([FULL, [...FULL, ...visit('account_offer_view', 'account_offer_tapped', 'account_ready')]]);
+    expect(f.paths.booked).toHaveLength(1);
+    expect(f.paths.booked[0].visits).toBe(2);
+    expect(JSON.stringify(f.paths)).not.toMatch(/account_/);
+  });
+
   it('sin visitas da todo en cero', () => {
     expect(computeFunnel([])).toMatchObject({ visits: 0, biggestLoss: null, reasons: [], contacts: [] });
     expect(counts([])).toEqual([0, 0, 0, 0, 0, 0]);
+  });
+});
+
+describe('por dispositivo', () => {
+  it('siempre da celular y computadora, en ese orden, con cero si no hubo visitas', () => {
+    expect(countDevices([{ device: 'desktop', visits: 2, booked: 1, bookings: 1 }])).toEqual([
+      { device: 'mobile', visits: 0, booked: 0, bookings: 0 },
+      { device: 'desktop', visits: 2, booked: 1, bookings: 1 },
+    ]);
+    expect(countDevices([]).map((d) => d.device)).toEqual(['mobile', 'desktop']);
   });
 });

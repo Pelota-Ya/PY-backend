@@ -11,10 +11,15 @@ export type FunnelStep = (typeof FUNNEL_STEPS)[number];
 
 export const CONTACT_EVENTS = ['call_tapped', 'whatsapp_tapped', 'directions_tapped'] as const;
 
+/** La oferta de cuenta que aparece con el turno listo, en orden: la vio, tocó "Guardar mis datos", volvió con la cuenta. */
+export const ACCOUNT_EVENTS = ['account_offer_view', 'account_offer_tapped', 'account_ready'] as const;
+export type AccountEvent = (typeof ACCOUNT_EVENTS)[number];
+
 /** Lista cerrada: la ruta es pública y no acepta otra cosa. */
 export const VISIT_EVENTS = [
   ...FUNNEL_STEPS,
   ...CONTACT_EVENTS,
+  ...ACCOUNT_EVENTS,
   'sport_changed',
   'day_changed',
   'court_selected',
