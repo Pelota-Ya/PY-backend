@@ -171,6 +171,28 @@ describe('Métricas del embudo', () => {
       expect(row(other.id)).toMatchObject({ visits: 1, booked: 0, biggestLoss: { step: 'club_view', lost: 1 } });
     });
 
+    it('separa visitas y reservas de celular y de computadora, sumando todos los clubes', async () => {
+      // Una visita que reserva dos veces cuenta una visita y dos reservas.
+      await send(other.slug, body(['times_view', 'booked', 'booked'], { device: 'desktop' }));
+      type Row = { device: string; visits: number; booked: number; bookings: number };
+      const devices = async (query = ''): Promise<Row[]> => (await admin(`/admin/stats/funnel${query}`)).body.devices;
+      // La base local puede tener visitas de otros clubes: se mide la diferencia con y sin las de este test.
+      const withTest = await devices();
+      await ds.getRepository(VisitEvent).delete({ clubId: In([club.id, other.id]) });
+      const without = await devices();
+      const diff = withTest.map((d, i) => ({
+        device: d.device,
+        visits: d.visits - without[i].visits,
+        booked: d.booked - without[i].booked,
+        bookings: d.bookings - without[i].bookings,
+      }));
+      expect(diff).toEqual([
+        { device: 'mobile', visits: 3, booked: 1, bookings: 1 },
+        { device: 'desktop', visits: 2, booked: 1, bookings: 2 },
+      ]);
+      expect((await devices('?period=last_month')).map((d) => d.device)).toEqual(['mobile', 'desktop']);
+    });
+
     it('el detalle da los pasos, y se puede separar celular de computadora', async () => {
       const visits = async (query: string) => {
         const r = await admin(`/admin/clubs/${club.id}/funnel${query}`);
