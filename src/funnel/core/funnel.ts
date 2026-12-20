@@ -1,4 +1,12 @@
-import { type ConfirmError, CONTACT_EVENTS, FUNNEL_STEPS, type FunnelStep, type VisitEventName } from './events';
+import {
+  type ConfirmError,
+  CONTACT_EVENTS,
+  type Device,
+  DEVICES,
+  FUNNEL_STEPS,
+  type FunnelStep,
+  type VisitEventName,
+} from './events';
 
 export interface VisitLogEvent {
   name: VisitEventName;
@@ -31,6 +39,22 @@ export function biggestLoss(steps: StepCount[]): { step: FunnelStep; lost: numbe
     const lost = visits - steps[i + 1].visits;
     return lost > (worst?.lost ?? 0) ? { step, lost } : worst;
   }, null);
+}
+
+export interface DeviceCount {
+  device: Device;
+  visits: number;
+  /** Visitas que reservaron. */
+  booked: number;
+  /** Reservas medidas: una visita puede hacer más de una. */
+  bookings: number;
+}
+
+/** Siempre los dos dispositivos, en el mismo orden, aunque uno no tenga visitas. */
+export function countDevices(rows: DeviceCount[]): DeviceCount[] {
+  return DEVICES.map(
+    (device) => rows.find((r) => r.device === device) ?? { device, visits: 0, booked: 0, bookings: 0 },
+  );
 }
 
 const booked = (visit: VisitLog) => visit.some((e) => e.name === 'booked');
