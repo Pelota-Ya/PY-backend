@@ -1,5 +1,10 @@
 import { CourtEditorService } from '@/courts/court-editor.service';
 import { Module } from '@nestjs/common';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { AvailabilityService } from '@/availability/availability.service';
+import { Booking } from '@/bookings/booking.entity';
+import { Court } from '@/courts/court.entity';
+import { ClubStatsService } from '@/stats/club-stats.service';
 import { BillingModule } from '@/billing/billing.module';
 import { AdminAuthController } from './admin-auth.controller';
 import { AdminBillingController } from './admin-billing.controller';
@@ -9,13 +14,15 @@ import { AdminClubsService } from './admin-clubs.service';
 import { AdminAccountOfferService } from './admin-account-offer.service';
 import { AdminFunnelController } from './admin-funnel.controller';
 import { AdminFunnelService } from './admin-funnel.service';
+import { AdminOccupancyService } from './admin-occupancy.service';
 import { AdminStatsController } from './admin-stats.controller';
 import { AdminWeeklyService } from './admin-weekly.service';
 import { AdminTwoFactorService } from './admin-two-factor.service';
 
 /** Rutas /admin/** para pelota-ya-admin. La sesión y los roles los resuelve AuthModule (global). */
 @Module({
-  imports: [BillingModule],
+  // Booking y Court: la ocupación usa el mismo cálculo que el resumen del panel (ClubStatsService).
+  imports: [BillingModule, TypeOrmModule.forFeature([Booking, Court])],
   controllers: [
     AdminAuthController,
     AdminBillingController,
@@ -28,8 +35,11 @@ import { AdminTwoFactorService } from './admin-two-factor.service';
     AdminClubsQueries,
     AdminClubsService,
     AdminFunnelService,
+    AdminOccupancyService,
     AdminTwoFactorService,
     AdminWeeklyService,
+    AvailabilityService,
+    ClubStatsService,
     CourtEditorService,
   ],
 })
