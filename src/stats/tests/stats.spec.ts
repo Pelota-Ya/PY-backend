@@ -1,5 +1,5 @@
 import { addLocalDays } from '@/availability/core/local-time';
-import { computeStats, type StatsBookingInput, type StatsSlotInput } from '../core/stats';
+import { computeStats, quietSlots, type StatsBookingInput, type StatsSlotInput } from '../core/stats';
 
 const TZ = 'America/Argentina/Buenos_Aires';
 const C1 = 'c1';
@@ -181,5 +181,29 @@ describe('computeStats', () => {
   it('sin datos: todo en cero, sin dividir por cero', () => {
     const s = computeStats({ range, timezone: TZ, journeys, courts: [], slots: [], bookings: [] });
     expect(s).toMatchObject({ occupancy: 0, income: 0, bookings: 0, heatmap: [], topSlots: [] });
+  });
+});
+
+describe('quietSlots', () => {
+  it('las horas menos vendidas primero, aunque no tengan ninguna reserva', () => {
+    // Martes 20 y 21: 1 de 2 vendido a las 21. Miércoles: nada a ninguna hora.
+    const s = run([booking({ date: '2026-12-01', time: '21:00' })]);
+    expect(quietSlots(s.heatmap)).toEqual([
+      { dayOfWeek: 2, hour: 20, occupancy: 0 },
+      { dayOfWeek: 3, hour: 20, occupancy: 0 },
+      { dayOfWeek: 3, hour: 21, occupancy: 0 },
+    ]);
+  });
+
+  it('ignora horas con poca muestra', () => {
+    // A las 8 del martes abre una sola cancha: no es "la hora más floja", es una hora casi cerrada.
+    const s = run([booking({ date: '2026-12-01', time: '20:00' })], {
+      slots: [...slots, slot(C1, '2026-12-01', '08:00')],
+    });
+    expect(quietSlots(s.heatmap, 10).some((t) => t.hour === 8)).toBe(false);
+  });
+
+  it('sin datos: vacío', () => {
+    expect(quietSlots([])).toEqual([]);
   });
 });

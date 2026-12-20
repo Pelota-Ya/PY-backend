@@ -202,10 +202,8 @@ export function computeStats(input: {
   const heatmap = [...cells.values()]
     .map((c) => ({ ...c, occupancy: c.openSlots ? c.bookedSlots / c.openSlots : null }))
     .sort((a, b) => a.dayOfWeek - b.dayOfWeek || a.hour - b.hour);
-  // Solo horas con más de la mitad de la muestra máxima: si a las 8 abre una sola cancha, un turno vendido ya es "100%".
-  const maxOpen = Math.max(0, ...heatmap.map((c) => c.openSlots));
-  const topSlots = heatmap
-    .filter((c) => c.bookedSlots > 0 && c.openSlots > maxOpen / 2)
+  const topSlots = wellSampled(heatmap)
+    .filter((c) => c.bookedSlots > 0)
     .sort((a, b) => b.occupancy! - a.occupancy! || b.bookedSlots - a.bookedSlots)
     .slice(0, 5)
     .map(({ dayOfWeek, hour, occupancy }) => ({ dayOfWeek, hour, occupancy: occupancy! }));
@@ -226,4 +224,31 @@ export function computeStats(input: {
     topSlots,
     noShowCustomers: [...missed.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)).slice(0, 5),
   };
+}
+
+export interface SlotOccupancy {
+  dayOfWeek: number;
+  hour: number;
+  occupancy: number;
+}
+
+/**
+ * Solo horas con más de la mitad de la muestra máxima: si a las 8 abre una sola cancha, un turno vendido ya es "100%"
+ * y uno sin vender ya es "0%".
+ */
+function wellSampled(heatmap: HeatCell[]): HeatCell[] {
+  const maxOpen = Math.max(0, ...heatmap.map((c) => c.openSlots));
+  return heatmap.filter((c) => c.openSlots > 0 && c.openSlots > maxOpen / 2);
+}
+
+/**
+ * Las horas más flojas del mapa de calor ("el martes a la tarde está al 20%"): las de menor ocupación entre las que
+ * tienen muestra suficiente. A igual ocupación, primero la que más turnos ofreció (más plata sin vender).
+ */
+export function quietSlots(heatmap: HeatCell[], count = 3): SlotOccupancy[] {
+  return wellSampled(heatmap)
+    .map((c) => ({ dayOfWeek: c.dayOfWeek, hour: c.hour, occupancy: c.bookedSlots / c.openSlots, open: c.openSlots }))
+    .sort((a, b) => a.occupancy - b.occupancy || b.open - a.open || a.dayOfWeek - b.dayOfWeek || a.hour - b.hour)
+    .slice(0, count)
+    .map(({ dayOfWeek, hour, occupancy }) => ({ dayOfWeek, hour, occupancy }));
 }
