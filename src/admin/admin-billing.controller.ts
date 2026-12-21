@@ -4,17 +4,27 @@ import { AdminArea, PlatformRoles } from '@/auth/platform-role.guard';
 import { BillingService } from '@/billing/billing.service';
 import type { User } from '@/users/user.entity';
 import { PaymentDto, TrialDto, VoidPaymentDto } from './admin-billing.dto';
+import { AdminRevenueService } from './admin-revenue.service';
 
 /** Cobro a los clubes: lo manejan superadmin y ventas. Soporte no ve plata. */
 @AdminArea()
 @PlatformRoles('superadmin', 'sales')
 @Controller('admin')
 export class AdminBillingController {
-  constructor(private readonly billing: BillingService) {}
+  constructor(
+    private readonly billing: BillingService,
+    private readonly revenue: AdminRevenueService,
+  ) {}
 
   @Get('billing')
   list() {
     return this.billing.overview();
+  }
+
+  /** Plata que pasa por Pelota Ya: lo que cobró cada club por sus turnos jugados, mes a mes, contra el plan. */
+  @Get('billing/revenue')
+  revenueByClub() {
+    return this.revenue.list();
   }
 
   @Get('clubs/:id/billing')
