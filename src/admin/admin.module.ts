@@ -12,6 +12,7 @@ import { AdminClubsController } from './admin-clubs.controller';
 import { AdminClubsQueries } from './admin-clubs.queries';
 import { AdminClubsService } from './admin-clubs.service';
 import { AdminApprovalsService } from './admin-approvals.service';
+import { AdminDemandService } from './admin-demand.service';
 import { AdminAccountOfferService } from './admin-account-offer.service';
 import { AdminFunnelController } from './admin-funnel.controller';
 import { AdminFunnelService } from './admin-funnel.service';
@@ -36,6 +37,7 @@ import { AdminTwoFactorService } from './admin-two-factor.service';
     AdminApprovalsService,
     AdminClubsQueries,
     AdminClubsService,
+    AdminDemandService,
     AdminFunnelService,
     AdminOccupancyService,
     AdminTwoFactorService,

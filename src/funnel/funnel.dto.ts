@@ -41,6 +41,20 @@ export class VisitEventDto {
   @Min(0, { message: 'Tiempo inválido.' })
   @Max(86_400, { message: 'Tiempo inválido.' })
   elapsedSeconds!: number;
+
+  /** Día de la semana del turno buscado (0 = domingo). Solo se guarda en los eventos que lo usan (ver wantedOf). */
+  @IsOptional()
+  @IsInt({ message: 'Día inválido.' })
+  @Min(0, { message: 'Día inválido.' })
+  @Max(6, { message: 'Día inválido.' })
+  wantedDay?: number;
+
+  /** Hora local (0–23) del turno buscado. */
+  @IsOptional()
+  @IsInt({ message: 'Hora inválida.' })
+  @Min(0, { message: 'Hora inválida.' })
+  @Max(23, { message: 'Hora inválida.' })
+  wantedHour?: number;
 }
 
 export class RecordVisitDto {
