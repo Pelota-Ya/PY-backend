@@ -17,6 +17,7 @@ import { AdminAccountOfferService } from './admin-account-offer.service';
 import { AdminFunnelController } from './admin-funnel.controller';
 import { AdminFunnelService } from './admin-funnel.service';
 import { AdminOccupancyService } from './admin-occupancy.service';
+import { AdminRevenueService } from './admin-revenue.service';
 import { AdminStatsController } from './admin-stats.controller';
 import { AdminWeeklyService } from './admin-weekly.service';
 import { AdminTwoFactorService } from './admin-two-factor.service';
@@ -40,6 +41,7 @@ import { AdminTwoFactorService } from './admin-two-factor.service';
     AdminDemandService,
     AdminFunnelService,
     AdminOccupancyService,
+    AdminRevenueService,
     AdminTwoFactorService,
     AdminWeeklyService,
     AvailabilityService,
