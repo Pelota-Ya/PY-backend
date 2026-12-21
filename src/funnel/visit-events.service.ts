@@ -5,6 +5,7 @@ import { LessThan, Repository } from 'typeorm';
 import { addLocalDays, instantToLocalDate } from '@/availability/core/local-time';
 import type { Club } from '@/clubs/club.entity';
 import type { RecordVisitDto } from './funnel.dto';
+import { wantedOf } from './core/wanted';
 import { VisitEvent } from './visit-event.entity';
 
 /** Cuánto vive el detalle de las visitas. Alcanza para "mes pasado", el período más largo del admin. */
@@ -42,10 +43,29 @@ export class VisitEventsService {
           name: e.name,
           detail: e.name === 'confirm_error' ? (e.detail ?? 'other') : null,
           elapsedSeconds: e.elapsedSeconds,
+          ...wantedOf(e),
         })),
       )
       .orIgnore()
       .execute();
+    if (dto.events.some((e) => e.name === 'booked' || e.name === 'slot_selected'))
+      await this.forgetBooked(club, dto.visitId);
+  }
+
+  /**
+   * Si la visita reservó, borra el día y la hora de los horarios que eligió. Con el día de la visita, el día y la hora
+   * del turno alcanzan para encontrar la reserva (en un club chico, una sola) y unir el recorrido anónimo con un nombre
+   * y un celular. Así "horarios elegidos" queda como "eligió y no reservó", que es la demanda no atendida.
+   * Se corre también al llegar un `slot_selected`: un envío que falló puede llegar después del `booked`.
+   * Los `slot_taken` se conservan: ese turno lo reservó otra persona.
+   */
+  private async forgetBooked(club: Club, visitId: string): Promise<void> {
+    await this.events.query(
+      `UPDATE visit_events SET wanted_day = NULL, wanted_hour = NULL
+       WHERE club_id = $1 AND visit_id = $2 AND name = 'slot_selected' AND wanted_day IS NOT NULL
+         AND EXISTS (SELECT 1 FROM visit_events WHERE club_id = $1 AND visit_id = $2 AND name = 'booked')`,
+      [club.id, visitId],
+    );
   }
 
   private fitsToday(club: Club, day: string, amount: number): boolean {

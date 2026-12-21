@@ -7,6 +7,7 @@ export class WeeklyBookingsDto {
   clubId?: string;
 }
 
+/** Período de las estadísticas del Inicio (ocupación y demanda). */
 export class OccupancyDto {
   @IsOptional()
   @IsIn(STATS_PERIODS, { message: 'Período inválido.' })

@@ -92,6 +92,76 @@ describe('Métricas del embudo', () => {
     expect((await saved(payload.visitId)).map((r) => r.detail)).toEqual([null, 'slot_taken']);
   });
 
+  it('el turno buscado (día de la semana y hora, nunca la fecha) solo se guarda en los eventos que lo usan', async () => {
+    const at = { wantedDay: 4, wantedHour: 21 };
+    const payload = body([], {
+      events: [
+        { seq: 0, name: 'club_view', elapsedSeconds: 0, ...at },
+        { seq: 1, name: 'no_slots', elapsedSeconds: 2, ...at },
+        { seq: 2, name: 'slot_selected', elapsedSeconds: 4, ...at },
+        { seq: 3, name: 'confirm_error', detail: 'bad_phone', elapsedSeconds: 6, ...at },
+        { seq: 4, name: 'confirm_error', detail: 'slot_taken', elapsedSeconds: 8, ...at },
+        { seq: 5, name: 'slot_selected', elapsedSeconds: 9 },
+      ],
+    });
+    expect((await send(club.slug, payload)).status).toBe(202);
+    expect((await saved(payload.visitId)).map((r) => [r.name, r.wantedDay, r.wantedHour])).toEqual([
+      ['club_view', null, null],
+      ['no_slots', 4, null],
+      ['slot_selected', 4, 21],
+      ['confirm_error', null, null],
+      ['confirm_error', 4, 21],
+      ['slot_selected', null, null],
+    ]);
+  });
+
+  it('si la visita reservó, borra el día y la hora de los horarios que eligió (también si el booked llega antes)', async () => {
+    const at = { wantedDay: 4, wantedHour: 21 };
+    const visitId = randomUUID();
+    const ev = (seq: number, name: string, extra: object = {}) => ({ seq, name, elapsedSeconds: seq, ...extra });
+    // El primer horario se ocupó al confirmar; eligió otro y reservó.
+    await send(club.slug, { visitId, device: 'mobile', events: [ev(0, 'slot_selected', at)] });
+    await send(club.slug, {
+      visitId,
+      device: 'mobile',
+      events: [
+        ev(1, 'confirm_error', { detail: 'slot_taken', ...at }),
+        ev(2, 'slot_selected', { ...at, wantedHour: 22 }),
+      ],
+    });
+    await send(club.slug, { visitId, device: 'mobile', events: [ev(3, 'booked')] });
+    expect((await saved(visitId)).map((r) => [r.name, r.wantedDay, r.wantedHour])).toEqual([
+      ['slot_selected', null, null],
+      ['confirm_error', 4, 21],
+      ['slot_selected', null, null],
+      ['booked', null, null],
+    ]);
+
+    // Un envío que había fallado llega después del booked: tampoco queda.
+    const late = randomUUID();
+    await send(club.slug, { visitId: late, device: 'mobile', events: [ev(1, 'booked')] });
+    await send(club.slug, { visitId: late, device: 'mobile', events: [ev(0, 'slot_selected', at)] });
+    expect((await saved(late)).map((r) => [r.name, r.wantedDay, r.wantedHour])).toEqual([
+      ['slot_selected', null, null],
+      ['booked', null, null],
+    ]);
+  });
+
+  it('rechaza un día o una hora fuera de rango', async () => {
+    const one = { seq: 0, name: 'slot_selected', elapsedSeconds: 0 };
+    for (const wrong of [
+      { wantedDay: 7 },
+      { wantedDay: -1 },
+      { wantedHour: 24 },
+      { wantedHour: 21.5 },
+      { wantedDay: 'jueves' },
+    ]) {
+      expect(
+        (await send(club.slug, body([], { events: [{ ...one, wantedDay: 4, wantedHour: 21, ...wrong }] }))).status,
+      ).toBe(400);
+    }
+  });
+
   it('rechaza lo que no está en las listas, los campos de más y los envíos enormes', async () => {
     const one = { seq: 0, name: 'club_view', elapsedSeconds: 0 };
     const bad = [
