@@ -1,6 +1,7 @@
 import { Controller, Get, Query } from '@nestjs/common';
 import { AdminArea } from '@/auth/platform-role.guard';
 import { AdminApprovalsService } from './admin-approvals.service';
+import { AdminCancellationsService } from './admin-cancellations.service';
 import { AdminDemandService } from './admin-demand.service';
 import { AdminOccupancyService } from './admin-occupancy.service';
 import { OccupancyDto, WeeklyBookingsDto } from './admin-stats.dto';
@@ -15,6 +16,7 @@ export class AdminStatsController {
     private readonly occupancy: AdminOccupancyService,
     private readonly approvals: AdminApprovalsService,
     private readonly demand: AdminDemandService,
+    private readonly cancellations: AdminCancellationsService,
   ) {}
 
   /** Turnos jugados de las últimas 12 semanas, por origen. Todos los clubes, o uno con `clubId`. */
@@ -45,5 +47,14 @@ export class AdminStatsController {
   @Get('demand')
   demandByClub(@Query() q: OccupancyDto) {
     return this.demand.list(q.period ?? 'last_4_weeks');
+  }
+
+  /**
+   * Cancelaciones (por quién canceló y las tardías) y faltazos de los clubes en piloto o activos, por los turnos del
+   * período que ya empezaron.
+   */
+  @Get('cancellations')
+  cancellationsByClub(@Query() q: OccupancyDto) {
+    return this.cancellations.list(q.period ?? 'last_4_weeks');
   }
 }
