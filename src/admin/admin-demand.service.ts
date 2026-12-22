@@ -4,11 +4,12 @@ import { DataSource } from 'typeorm';
 import { instantToLocalDate } from '@/availability/core/local-time';
 import type { Club } from '@/clubs/club.entity';
 import { type DemandCellRow, topCells } from '@/funnel/core/demand';
+import { SINGLE_SCREEN_SINCE } from '@/funnel/core/events';
 import { resolvePeriod, type StatsPeriod } from '@/stats/core/periods';
 
 interface TotalsRow {
   clubId: string;
-  /** Visitas que vieron los horarios. */
+  /** Visitas que vieron los horarios: `times_view` antes de la pantalla única, `club_view` desde entonces. */
   timesVisits: number;
   /** Visitas que vieron los horarios y se fueron sin reservar. */
   leftWithoutBooking: number;
@@ -42,7 +43,7 @@ export class AdminDemandService {
     const totals: TotalsRow[] = await this.ds.query(
       `WITH v AS (
          SELECT e.club_id, e.visit_id,
-                bool_or(e.name = 'times_view') AS saw_times,
+                bool_or(e.name = 'times_view' OR (e.name = 'club_view' AND e.day >= $4::date)) AS saw_times,
                 bool_or(e.name = 'booked') AS booked,
                 bool_or(e.name = 'no_slots') AS full_day,
                 count(*) FILTER (WHERE e.name = 'confirm_error' AND e.detail = 'slot_taken') AS taken,
@@ -57,7 +58,7 @@ export class AdminDemandService {
               coalesce(sum(taken), 0)::int AS "slotTaken",
               to_char(min(measured), 'YYYY-MM-DD') AS "measuredSince"
        FROM v GROUP BY club_id`,
-      byClub,
+      [...byClub, SINGLE_SCREEN_SINCE],
     );
     // Visitas distintas por celda: alguien que vuelve tres veces al jueves lleno es una persona, no tres.
     // Los horarios elegidos ya llegan sin día ni hora si la visita reservó: quedan los que eligió y no reservó.
