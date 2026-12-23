@@ -3,6 +3,7 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { Club } from '@/clubs/club.entity';
 import { ClubMember } from '@/clubs/club-member.entity';
+import { ClubImagesService } from '@/club-images/club-images.service';
 import { notFound } from '@/common/api-error';
 import { groupSchedule } from '@/courts/core/schedule';
 import { Court } from '@/courts/court.entity';
@@ -62,7 +63,10 @@ const toSummary = ({ bookingsPrev7d: _p, web30: _w, all30: _a, total: _t, ...clu
 
 @Injectable()
 export class AdminClubsQueries {
-  constructor(@InjectDataSource() private readonly ds: DataSource) {}
+  constructor(
+    @InjectDataSource() private readonly ds: DataSource,
+    private readonly clubImages: ClubImagesService,
+  ) {}
 
   async list(f: ClubListDto) {
     const search = f.q?.trim() ? `%${f.q.trim().replace(/[\\%_]/g, '\\$&')}%` : null;
@@ -80,7 +84,7 @@ export class AdminClubsQueries {
   async detail(id: string) {
     const [row]: SummaryRow[] = await this.ds.query(`SELECT * FROM (${SUMMARY}) s WHERE id = $1`, [id]);
     if (!row) throw notFound('No encontramos ese club.');
-    const [club, members, courts] = await Promise.all([
+    const [club, members, courts, images] = await Promise.all([
       this.ds.getRepository(Club).createQueryBuilder('c').addSelect('c.notes').where({ id }).getOneOrFail(),
       this.ds
         .getRepository(ClubMember)
@@ -88,6 +92,7 @@ export class AdminClubsQueries {
       this.ds
         .getRepository(Court)
         .find({ where: { clubId: id }, relations: { priceRules: true }, order: { sortOrder: 'ASC', name: 'ASC' } }),
+      this.clubImages.view(id),
     ]);
     const owners = members.filter((m) => m.role === 'owner');
     const withoutPassword = await this.usersWithoutPassword(owners.map((m) => m.userId));
@@ -115,6 +120,8 @@ export class AdminClubsQueries {
         active: c.active,
         schedule: groupSchedule(c.priceRules),
       })),
+      // Lo que el club subi�, tal como lo ve el jugador: para revisarlo desde la ficha.
+      images,
       onboarding: [
         { key: 'club_data', label: 'Datos del club', done: true },
         { key: 'owner_user', label: 'Usuario del dueño', done: owners.length > 0 },
