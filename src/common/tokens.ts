@@ -1,5 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto';
 
+/** Forma de un token de gestión: lo que no la cumple ni se busca. */
+export const MANAGE_TOKEN = /^[A-Za-z0-9_-]{40,60}$/;
+
 /** Token de gestión de una reserva (link para ver/cancelar sin cuenta). Se guarda solo su hash. */
 export function generateManageToken(): { token: string; hash: string } {
   const token = randomBytes(32).toString('base64url');

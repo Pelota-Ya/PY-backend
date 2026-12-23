@@ -44,6 +44,10 @@ export class Booking extends BaseEntity {
   @JoinColumn()
   customer!: Customer | null;
 
+  /** Cuenta del jugador que reservó por la web ("Mis turnos"). null si reservó sin cuenta. */
+  @Column({ type: 'uuid', nullable: true })
+  playerId!: string | null;
+
   @Column({ type: 'timestamptz' })
   startsAt!: Date;
 

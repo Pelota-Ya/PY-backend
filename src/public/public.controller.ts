@@ -8,14 +8,13 @@ import { publicBookingView } from '@/bookings/booking.views';
 import { PublicBookingsService } from '@/bookings/public-bookings.service';
 import { ClubsService } from '@/clubs/clubs.service';
 import { notFound } from '@/common/api-error';
+import { MANAGE_TOKEN } from '@/common/tokens';
 import { TurnstileService } from '@/common/turnstile.service';
 import { Court } from '@/courts/court.entity';
 import { RecordVisitDto } from '@/funnel/funnel.dto';
 import { VisitEventsService } from '@/funnel/visit-events.service';
 import { ClubDirectoryService } from './club-directory.service';
 import { AvailabilityQueryDto, CreatePublicBookingDto } from './public.dto';
-
-const TOKEN_RE = /^[A-Za-z0-9_-]{40,60}$/;
 
 /** Reservas por minuto desde una misma conexión (lo usa también el test del límite). */
 export const BOOKINGS_PER_MINUTE = 5;
@@ -127,14 +126,14 @@ export class PublicController {
 
   @Get('bookings/:token')
   async booking(@Param('token') token: string) {
-    if (!TOKEN_RE.test(token)) throw notFound('No encontramos esa reserva.');
+    if (!MANAGE_TOKEN.test(token)) throw notFound('No encontramos esa reserva.');
     return publicBookingView(await this.bookings.findByToken(token));
   }
 
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Post('bookings/:token/cancel')
   async cancel(@Param('token') token: string) {
-    if (!TOKEN_RE.test(token)) throw notFound('No encontramos esa reserva.');
+    if (!MANAGE_TOKEN.test(token)) throw notFound('No encontramos esa reserva.');
     return publicBookingView(await this.bookings.cancelByToken(token));
   }
 }
