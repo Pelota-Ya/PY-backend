@@ -8,6 +8,7 @@ import { ClubStatsService } from '@/stats/club-stats.service';
 import { BillingModule } from '@/billing/billing.module';
 import { AdminAuthController } from './admin-auth.controller';
 import { AdminBillingController } from './admin-billing.controller';
+import { AdminCancellationsService } from './admin-cancellations.service';
 import { AdminClubsController } from './admin-clubs.controller';
 import { AdminClubsQueries } from './admin-clubs.queries';
 import { AdminClubsService } from './admin-clubs.service';
@@ -36,6 +37,7 @@ import { AdminTwoFactorService } from './admin-two-factor.service';
   providers: [
     AdminAccountOfferService,
     AdminApprovalsService,
+    AdminCancellationsService,
     AdminClubsQueries,
     AdminClubsService,
     AdminDemandService,
