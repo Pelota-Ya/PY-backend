@@ -64,7 +64,8 @@ export class PlayerAuthService {
 
   /**
    * Entra o crea la cuenta. Si el email ya tenía cuenta, pasa a ser de quien demostró con Google que es suyo: se borran
-   * la contraseña, el celular y las sesiones que hubiera, porque al registrarse con email nadie verifica que sea propio.
+   * la contraseña, el celular y las sesiones que hubiera, y se sueltan sus turnos (siguen con su link), porque al
+   * registrarse con email nadie verifica que sea propio.
    */
   async loginWithGoogle(google: GoogleIdentity): Promise<Player> {
     const known = await this.players.findOneBy({ googleSub: google.sub });
@@ -72,10 +73,13 @@ export class PlayerAuthService {
     const name = google.name.trim().slice(0, PERSON_NAME_MAX).trim();
     // El WHERE evita que dos pedidos a la vez de la misma persona se cierren la sesión entre ellos.
     await this.players.query(
-      `INSERT INTO players (email, name, google_sub) VALUES ($1, $2, $3)
+      `WITH claimed AS (
+       INSERT INTO players (email, name, google_sub) VALUES ($1, $2, $3)
        ON CONFLICT (email) DO UPDATE SET google_sub = EXCLUDED.google_sub, name = EXCLUDED.name, password_hash = NULL,
          phone_e164 = NULL, session_version = players.session_version + 1, updated_at = now()
-       WHERE players.google_sub IS DISTINCT FROM EXCLUDED.google_sub`,
+       WHERE players.google_sub IS DISTINCT FROM EXCLUDED.google_sub
+       RETURNING id)
+       UPDATE bookings SET player_id = NULL WHERE player_id IN (SELECT id FROM claimed)`,
       [google.email, PERSON_NAME.test(name) ? name : '', google.sub],
     );
     return this.players.findOneByOrFail({ googleSub: google.sub });

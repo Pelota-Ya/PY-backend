@@ -23,6 +23,7 @@ import { PanelBookingViewsService } from './bookings/panel-booking-views.service
 import { BookingMoverService } from './bookings/booking-mover.service';
 import { PanelBookingsService } from './bookings/panel-bookings.service';
 import { PublicBookingsService } from './bookings/public-bookings.service';
+import { ClubImagesService } from './club-images/club-images.service';
 import { ClubsService } from './clubs/clubs.service';
 import { TurnstileService } from './common/turnstile.service';
 import { ENTITIES } from './config/entities';
@@ -41,6 +42,7 @@ import { PanelAgendaController } from './panel/panel-agenda.controller';
 import { PanelBlocksController } from './panel/panel-blocks.controller';
 import { PanelStatsController } from './panel/panel-stats.controller';
 import { ClubStatsService } from './stats/club-stats.service';
+import { PanelClubImagesController } from './panel/panel-club-images.controller';
 import { PanelCourtsController } from './panel/panel-courts.controller';
 import { PanelNotificationsController } from './panel/panel-notifications.controller';
 import { PanelRecurringController } from './panel/panel-recurring.controller';
@@ -58,6 +60,7 @@ import { RecurringDatesService } from './recurring-bookings/recurring-dates.serv
 import { RecurringEditorService } from './recurring-bookings/recurring-editor.service';
 import { RecurringMaterializerService } from './recurring-bookings/recurring-materializer.service';
 import { RecurringRequestsService } from './recurring-bookings/recurring-requests.service';
+import { StorageService } from './storage/storage.service';
 
 @Module({
   imports: [
@@ -82,6 +85,7 @@ import { RecurringRequestsService } from './recurring-bookings/recurring-request
     PanelBlocksController,
     PanelStatsController,
     PanelCourtsController,
+    PanelClubImagesController,
     PanelRecurringController,
     PanelRecurringRequestsController,
     WebSafetyController,
@@ -126,6 +130,8 @@ import { RecurringRequestsService } from './recurring-bookings/recurring-request
     NotificationsService,
     VisitEventsService,
     TurnPaymentsService,
+    StorageService,
+    ClubImagesService,
   ],
 })
 export class AppModule {}

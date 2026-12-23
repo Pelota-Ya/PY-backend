@@ -6,16 +6,16 @@ import { Public } from '@/auth/decorators';
 import { AvailabilityService } from '@/availability/availability.service';
 import { publicBookingView } from '@/bookings/booking.views';
 import { PublicBookingsService } from '@/bookings/public-bookings.service';
+import { ClubImagesService } from '@/club-images/club-images.service';
 import { ClubsService } from '@/clubs/clubs.service';
 import { notFound } from '@/common/api-error';
+import { MANAGE_TOKEN } from '@/common/tokens';
 import { TurnstileService } from '@/common/turnstile.service';
 import { Court } from '@/courts/court.entity';
 import { RecordVisitDto } from '@/funnel/funnel.dto';
 import { VisitEventsService } from '@/funnel/visit-events.service';
 import { ClubDirectoryService } from './club-directory.service';
 import { AvailabilityQueryDto, CreatePublicBookingDto } from './public.dto';
-
-const TOKEN_RE = /^[A-Za-z0-9_-]{40,60}$/;
 
 /** Reservas por minuto desde una misma conexión (lo usa también el test del límite). */
 export const BOOKINGS_PER_MINUTE = 5;
@@ -32,6 +32,7 @@ export class PublicController {
     private readonly turnstile: TurnstileService,
     private readonly directory: ClubDirectoryService,
     private readonly visits: VisitEventsService,
+    private readonly images: ClubImagesService,
     @InjectRepository(Court) private readonly courts: Repository<Court>,
   ) {}
 
@@ -44,11 +45,14 @@ export class PublicController {
   @Get('clubs/:slug')
   async club(@Param('slug') slug: string) {
     const club = await this.clubs.findPublicBySlug(slug);
-    const courts = await this.courts.find({
-      where: { clubId: club.id, active: true },
-      relations: { sport: true, priceRules: true },
-      order: { sortOrder: 'ASC', name: 'ASC' },
-    });
+    const [courts, images] = await Promise.all([
+      this.courts.find({
+        where: { clubId: club.id, active: true },
+        relations: { sport: true, priceRules: true },
+        order: { sortOrder: 'ASC', name: 'ASC' },
+      }),
+      this.images.view(club.id),
+    ]);
     const sports = [...new Map(courts.map((c) => [c.sport.code, { code: c.sport.code, name: c.sport.name }])).values()];
     return {
       name: club.name,
@@ -60,6 +64,9 @@ export class PublicController {
       cancellationHours: club.cancellationHours,
       bookingWindowDays: club.bookingWindowDays,
       playersChooseCourt: club.playersChooseCourt,
+      logoUrl: images.logo?.url ?? null,
+      bannerUrl: images.banner?.url ?? null,
+      photos: images.photos.map(({ url, width, height }) => ({ url, width, height })),
       today: this.availability.today(club),
       sports,
       courts: courts.map((c) => {
@@ -127,14 +134,14 @@ export class PublicController {
 
   @Get('bookings/:token')
   async booking(@Param('token') token: string) {
-    if (!TOKEN_RE.test(token)) throw notFound('No encontramos esa reserva.');
+    if (!MANAGE_TOKEN.test(token)) throw notFound('No encontramos esa reserva.');
     return publicBookingView(await this.bookings.findByToken(token));
   }
 
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Post('bookings/:token/cancel')
   async cancel(@Param('token') token: string) {
-    if (!TOKEN_RE.test(token)) throw notFound('No encontramos esa reserva.');
+    if (!MANAGE_TOKEN.test(token)) throw notFound('No encontramos esa reserva.');
     return publicBookingView(await this.bookings.cancelByToken(token));
   }
 }

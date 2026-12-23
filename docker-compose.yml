@@ -11,5 +11,20 @@ services:
       POSTGRES_DB: pelotaya
     volumes:
       - pelota-ya-api-pg:/var/lib/postgresql/data
+
+  # Fotos del club en local (SeaweedFS). Habla S3, como Supabase Storage y AWS: la API usa el mismo código en los tres.
+  # Usuario y clave en docker/seaweedfs-s3.json, solo locales. El bucket "club-images" se lee sin clave, como en Supabase.
+  storage:
+    image: chrislusf/seaweedfs:4.59
+    container_name: pelota-ya-api-storage
+    restart: unless-stopped
+    command: server -dir=/data -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json
+    ports:
+      - '127.0.0.1:9010:8333' # solo desde esta máquina: la clave local es pública
+    volumes:
+      - pelota-ya-api-storage:/data
+      - ./docker/seaweedfs-s3.json:/etc/seaweedfs/s3.json:ro
+
 volumes:
   pelota-ya-api-pg:
+  pelota-ya-api-storage:

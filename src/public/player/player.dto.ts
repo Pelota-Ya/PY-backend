@@ -1,6 +1,7 @@
-import { IsEmail, IsJWT, IsNotEmpty, IsString, Matches, MaxLength, MinLength } from 'class-validator';
+import { IsEmail, IsJWT, IsNotEmpty, IsString, IsUUID, Matches, MaxLength, MinLength } from 'class-validator';
 import { SetPasswordDto } from '@/auth/password-link/password-link.controller';
 import { PERSON_NAME, PERSON_NAME_MAX, PERSON_NAME_MESSAGE, PERSON_NAME_TOO_LONG } from '@/common/person-name';
+import { MANAGE_TOKEN } from '@/common/tokens';
 import { Trim } from '@/common/transforms';
 
 export class GoogleLoginDto {
@@ -42,4 +43,14 @@ export class UpdatePlayerDto {
   @IsString()
   @MaxLength(30)
   phone!: string;
+}
+
+export class LinkBookingDto {
+  @Matches(MANAGE_TOKEN, { message: 'El link de la reserva no es válido.' })
+  manageToken!: string;
+}
+
+export class CancelPlayerBookingDto {
+  @IsUUID()
+  bookingId!: string;
 }

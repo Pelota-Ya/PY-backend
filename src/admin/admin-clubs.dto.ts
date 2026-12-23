@@ -23,7 +23,18 @@ import { PERSON_NAME, PERSON_NAME_MESSAGE } from '../common/person-name';
 
 export const LIFECYCLES: ClubLifecycle[] = ['lead', 'onboarding', 'pilot', 'active', 'suspended', 'churned'];
 /** Rutas propias de la web pública: un club con ese link la taparía. */
-const RESERVED_SLUGS = ['admin', 'api', 'ayuda', 'buscar', 'login', 'panel', 'privacidad', 'reserva', 'terminos'];
+const RESERVED_SLUGS = [
+  'admin',
+  'api',
+  'ayuda',
+  'buscar',
+  'login',
+  'mis-turnos',
+  'panel',
+  'privacidad',
+  'reserva',
+  'terminos',
+];
 
 export class ClubDataDto {
   @Trim()

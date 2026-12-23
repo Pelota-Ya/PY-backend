@@ -3,6 +3,7 @@ import { LoginFailure } from '@/auth/login-failure.entity';
 import { RevokedSession } from '@/auth/revoked-session.entity';
 import { ClubPayment } from '@/billing/club-payment.entity';
 import { Booking } from '@/bookings/booking.entity';
+import { ClubImage } from '@/club-images/club-image.entity';
 import { Club } from '@/clubs/club.entity';
 import { ClubMember } from '@/clubs/club-member.entity';
 import { Court } from '@/courts/court.entity';
@@ -43,4 +44,5 @@ export const ENTITIES = [
   ClubPayment,
   Payment,
   Player,
+  ClubImage,
 ];
