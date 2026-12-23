@@ -105,6 +105,11 @@ export class CreateManualBookingDto {
   @IsString()
   @Length(2, 80, { message: 'Contá el motivo del bloqueo.' })
   blockReason?: string;
+
+  /** Una por hoja de "Nuevo turno": si el pedido llega dos veces, se devuelve la reserva que ya se creó. */
+  @IsOptional()
+  @IsUUID('4', { message: 'Clave del pedido inválida.' })
+  idempotencyKey?: string;
 }
 
 export class CancelBatchDto {

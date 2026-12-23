@@ -36,4 +36,15 @@ export class VisitEvent {
 
   @Column('integer')
   elapsedSeconds!: number;
+
+  /** Día de la semana del turno que buscaba (0 = domingo). Solo en `no_slots`, `slot_selected` y un `slot_taken`. */
+  @Column({ type: 'smallint', nullable: true })
+  wantedDay!: number | null;
+
+  /**
+   * Hora local (0–23) del turno que buscaba. Solo en `slot_selected` y un `slot_taken`. Nunca la fecha, y en un
+   * `slot_selected` se borra si la visita reservó (VisitEventsService.forgetBooked).
+   */
+  @Column({ type: 'smallint', nullable: true })
+  wantedHour!: number | null;
 }

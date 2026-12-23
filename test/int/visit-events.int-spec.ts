@@ -74,6 +74,7 @@ describe('Métricas del embudo', () => {
   beforeEach(() => ds.getRepository(VisitEvent).delete({ clubId: In([club.id, other.id]) }));
 
   it('guarda la visita con el día local del club, y un reintento no cuenta dos veces', async () => {
+    // `times_view` ya no lo manda la web, pero se acepta: una pestaña abierta con la versión vieja no pierde el envío.
     const payload = body(['club_view', 'times_view']);
     for (let i = 0; i < 2; i++) expect((await send(club.slug, payload)).status).toBe(202);
     const rows = await saved(payload.visitId);
@@ -90,6 +91,76 @@ describe('Métricas del embudo', () => {
     });
     await send(club.slug, payload);
     expect((await saved(payload.visitId)).map((r) => r.detail)).toEqual([null, 'slot_taken']);
+  });
+
+  it('el turno buscado (día de la semana y hora, nunca la fecha) solo se guarda en los eventos que lo usan', async () => {
+    const at = { wantedDay: 4, wantedHour: 21 };
+    const payload = body([], {
+      events: [
+        { seq: 0, name: 'club_view', elapsedSeconds: 0, ...at },
+        { seq: 1, name: 'no_slots', elapsedSeconds: 2, ...at },
+        { seq: 2, name: 'slot_selected', elapsedSeconds: 4, ...at },
+        { seq: 3, name: 'confirm_error', detail: 'bad_phone', elapsedSeconds: 6, ...at },
+        { seq: 4, name: 'confirm_error', detail: 'slot_taken', elapsedSeconds: 8, ...at },
+        { seq: 5, name: 'slot_selected', elapsedSeconds: 9 },
+      ],
+    });
+    expect((await send(club.slug, payload)).status).toBe(202);
+    expect((await saved(payload.visitId)).map((r) => [r.name, r.wantedDay, r.wantedHour])).toEqual([
+      ['club_view', null, null],
+      ['no_slots', 4, null],
+      ['slot_selected', 4, 21],
+      ['confirm_error', null, null],
+      ['confirm_error', 4, 21],
+      ['slot_selected', null, null],
+    ]);
+  });
+
+  it('si la visita reservó, borra el día y la hora de los horarios que eligió (también si el booked llega antes)', async () => {
+    const at = { wantedDay: 4, wantedHour: 21 };
+    const visitId = randomUUID();
+    const ev = (seq: number, name: string, extra: object = {}) => ({ seq, name, elapsedSeconds: seq, ...extra });
+    // El primer horario se ocupó al confirmar; eligió otro y reservó.
+    await send(club.slug, { visitId, device: 'mobile', events: [ev(0, 'slot_selected', at)] });
+    await send(club.slug, {
+      visitId,
+      device: 'mobile',
+      events: [
+        ev(1, 'confirm_error', { detail: 'slot_taken', ...at }),
+        ev(2, 'slot_selected', { ...at, wantedHour: 22 }),
+      ],
+    });
+    await send(club.slug, { visitId, device: 'mobile', events: [ev(3, 'booked')] });
+    expect((await saved(visitId)).map((r) => [r.name, r.wantedDay, r.wantedHour])).toEqual([
+      ['slot_selected', null, null],
+      ['confirm_error', 4, 21],
+      ['slot_selected', null, null],
+      ['booked', null, null],
+    ]);
+
+    // Un envío que había fallado llega después del booked: tampoco queda.
+    const late = randomUUID();
+    await send(club.slug, { visitId: late, device: 'mobile', events: [ev(1, 'booked')] });
+    await send(club.slug, { visitId: late, device: 'mobile', events: [ev(0, 'slot_selected', at)] });
+    expect((await saved(late)).map((r) => [r.name, r.wantedDay, r.wantedHour])).toEqual([
+      ['slot_selected', null, null],
+      ['booked', null, null],
+    ]);
+  });
+
+  it('rechaza un día o una hora fuera de rango', async () => {
+    const one = { seq: 0, name: 'slot_selected', elapsedSeconds: 0 };
+    for (const wrong of [
+      { wantedDay: 7 },
+      { wantedDay: -1 },
+      { wantedHour: 24 },
+      { wantedHour: 21.5 },
+      { wantedDay: 'jueves' },
+    ]) {
+      expect(
+        (await send(club.slug, body([], { events: [{ ...one, wantedDay: 4, wantedHour: 21, ...wrong }] }))).status,
+      ).toBe(400);
+    }
   });
 
   it('rechaza lo que no está en las listas, los campos de más y los envíos enormes', async () => {
@@ -156,10 +227,10 @@ describe('Métricas del embudo', () => {
 
   describe('lo que ve el equipo', () => {
     beforeEach(async () => {
+      // Una visita vieja, con el paso "entró a los horarios": cuenta igual que las nuevas.
       await send(club.slug, body(['club_view', 'times_view']));
-      await send(club.slug, body(['club_view', 'times_view', 'day_changed'], { device: 'desktop' }));
-      // Desde la portada: directo a los horarios.
-      await send(club.slug, body(['times_view', 'slot_selected', 'confirm_view', 'confirm_tapped', 'booked']));
+      await send(club.slug, body(['club_view', 'day_changed'], { device: 'desktop' }));
+      await send(club.slug, body(['club_view', 'slot_selected', 'confirm_view', 'confirm_tapped', 'booked']));
       await send(other.slug, body(['club_view']));
     });
 
@@ -167,8 +238,52 @@ describe('Métricas del embudo', () => {
       const r = await admin('/admin/stats/funnel');
       expect(r.status).toBe(200);
       const row = (id: string) => r.body.clubs.find((c: { id: string }) => c.id === id);
-      expect(row(club.id)).toMatchObject({ visits: 3, booked: 1, biggestLoss: { step: 'times_view', lost: 2 } });
+      expect(row(club.id)).toMatchObject({ visits: 3, booked: 1, biggestLoss: { step: 'club_view', lost: 2 } });
       expect(row(other.id)).toMatchObject({ visits: 1, booked: 0, biggestLoss: { step: 'club_view', lost: 1 } });
+    });
+
+    it('separa visitas y reservas de celular y de computadora, sumando todos los clubes', async () => {
+      // Una visita que reserva dos veces cuenta una visita y dos reservas.
+      await send(other.slug, body(['club_view', 'booked', 'booked'], { device: 'desktop' }));
+      type Row = { device: string; visits: number; booked: number; bookings: number };
+      const devices = async (query = ''): Promise<Row[]> => (await admin(`/admin/stats/funnel${query}`)).body.devices;
+      // La base local puede tener visitas de otros clubes: se mide la diferencia con y sin las de este test.
+      const withTest = await devices();
+      await ds.getRepository(VisitEvent).delete({ clubId: In([club.id, other.id]) });
+      const without = await devices();
+      const diff = withTest.map((d, i) => ({
+        device: d.device,
+        visits: d.visits - without[i].visits,
+        booked: d.booked - without[i].booked,
+        bookings: d.bookings - without[i].bookings,
+      }));
+      expect(diff).toEqual([
+        { device: 'mobile', visits: 3, booked: 1, bookings: 1 },
+        { device: 'desktop', visits: 2, booked: 1, bookings: 2 },
+      ]);
+      expect((await devices('?period=last_month')).map((d) => d.device)).toEqual(['mobile', 'desktop']);
+    });
+
+    it('cuenta por semana cuántas visitas vieron la oferta de cuenta, la tocaron y volvieron con la cuenta', async () => {
+      type Week = { week: string; views: number; tapped: number; ready: number };
+      const current = async (): Promise<Week> => {
+        const r = await admin('/admin/stats/account-offer');
+        expect(r.status).toBe(200);
+        expect(r.body.weeks).toHaveLength(8);
+        return r.body.weeks.at(-1);
+      };
+      // La base local puede tener visitas de otros clubes: se mide la diferencia con y sin las de este test.
+      const without = await current();
+      const offer = ['booked', 'account_offer_view', 'account_offer_view', 'account_offer_tapped', 'account_ready'];
+      await send(club.slug, body(offer));
+      await send(other.slug, body(['booked', 'account_offer_view']));
+      const withTest = await current();
+      expect({
+        views: withTest.views - without.views,
+        tapped: withTest.tapped - without.tapped,
+        ready: withTest.ready - without.ready,
+      }).toEqual({ views: 2, tapped: 1, ready: 1 });
+      expect((await http().get('/admin/stats/account-offer')).status).toBe(401);
     });
 
     it('el detalle da los pasos, y se puede separar celular de computadora', async () => {
@@ -177,10 +292,10 @@ describe('Métricas del embudo', () => {
         expect(r.status).toBe(200);
         return r.body.steps.map((s: { visits: number }) => s.visits);
       };
-      expect(await visits('')).toEqual([3, 3, 1, 1, 1, 1]);
-      expect(await visits('?device=mobile')).toEqual([2, 2, 1, 1, 1, 1]);
-      expect(await visits('?device=desktop&period=this_month')).toEqual([1, 1, 0, 0, 0, 0]);
-      expect(await visits('?period=last_month')).toEqual([0, 0, 0, 0, 0, 0]);
+      expect(await visits('')).toEqual([3, 1, 1, 1, 1]);
+      expect(await visits('?device=mobile')).toEqual([2, 1, 1, 1, 1]);
+      expect(await visits('?device=desktop&period=this_month')).toEqual([1, 0, 0, 0, 0]);
+      expect(await visits('?period=last_month')).toEqual([0, 0, 0, 0, 0]);
     });
 
     it('compara con las reservas web reales y no devuelve el identificador de las visitas', async () => {

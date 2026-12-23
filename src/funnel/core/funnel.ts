@@ -1,4 +1,13 @@
-import { type ConfirmError, CONTACT_EVENTS, FUNNEL_STEPS, type FunnelStep, type VisitEventName } from './events';
+import {
+  ACCOUNT_EVENTS,
+  type ConfirmError,
+  CONTACT_EVENTS,
+  type Device,
+  DEVICES,
+  FUNNEL_STEPS,
+  type FunnelStep,
+  type VisitEventName,
+} from './events';
 
 export interface VisitLogEvent {
   name: VisitEventName;
@@ -16,7 +25,8 @@ const PATHS_SHOWN = 10;
 
 /**
  * Cuántas visitas llegaron a cada paso "o más allá", a partir del último paso de cada una (1 = el primero).
- * Desde la portada se entra directo a los horarios: contando pasos sueltos habría más gente en el 3 que en el 1.
+ * Si se pierde un evento (o llega a confirmar desde un link compartido), contando pasos sueltos podría haber más gente
+ * en un paso que en el anterior.
  */
 export function countSteps(reached: { step: number; visits: number }[]): StepCount[] {
   return FUNNEL_STEPS.map((step, i) => ({
@@ -32,6 +42,24 @@ export function biggestLoss(steps: StepCount[]): { step: FunnelStep; lost: numbe
     return lost > (worst?.lost ?? 0) ? { step, lost } : worst;
   }, null);
 }
+
+export interface DeviceCount {
+  device: Device;
+  visits: number;
+  /** Visitas que reservaron. */
+  booked: number;
+  /** Reservas medidas: una visita puede hacer más de una. */
+  bookings: number;
+}
+
+/** Siempre los dos dispositivos, en el mismo orden, aunque uno no tenga visitas. */
+export function countDevices(rows: DeviceCount[]): DeviceCount[] {
+  return DEVICES.map(
+    (device) => rows.find((r) => r.device === device) ?? { device, visits: 0, booked: 0, bookings: 0 },
+  );
+}
+
+const isAccountEvent = (name: VisitEventName) => (ACCOUNT_EVENTS as readonly string[]).includes(name);
 
 const booked = (visit: VisitLog) => visit.some((e) => e.name === 'booked');
 const lastStep = (visit: VisitLog) =>
@@ -58,7 +86,8 @@ function topPaths(visits: VisitLog[]) {
   const paths = new Map<string, { steps: (VisitLogEvent & { repeated: boolean })[]; visits: number }>();
   for (const visit of visits) {
     const steps: (VisitLogEvent & { repeated: boolean })[] = [];
-    for (const { name, detail } of visit) {
+    // Lo de la cuenta pasa después de reservar: es otra medición y separaría recorridos iguales hasta la reserva.
+    for (const { name, detail } of visit.filter((e) => !isAccountEvent(e.name))) {
       const last = steps.at(-1);
       if (last?.name === name && last.detail === detail) last.repeated = true;
       else steps.push({ name, detail, repeated: false });

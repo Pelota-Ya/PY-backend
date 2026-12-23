@@ -164,6 +164,10 @@ export class Booking extends BaseEntity {
    */
   @Column({ type: 'varchar', nullable: true })
   recurringRequest!: RecurringRequestStatus | null;
+
+  /** Clave del alta manual del panel: el mismo pedido repetido devuelve esta reserva (índice único por club). */
+  @Column({ type: 'uuid', nullable: true, select: false })
+  idempotencyKey!: string | null;
 }
 
 export type RecurringRequestStatus = 'pending' | 'approved' | 'rejected';

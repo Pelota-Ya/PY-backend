@@ -5,7 +5,14 @@ import { instantToLocalDate } from '@/availability/core/local-time';
 import { Club } from '@/clubs/club.entity';
 import { notFound } from '@/common/api-error';
 import { type Device, FUNNEL_STEPS } from '@/funnel/core/events';
-import { biggestLoss, computeFunnel, countSteps, type VisitLog } from '@/funnel/core/funnel';
+import {
+  biggestLoss,
+  computeFunnel,
+  countDevices,
+  countSteps,
+  type DeviceCount,
+  type VisitLog,
+} from '@/funnel/core/funnel';
 import { resolvePeriod, type StatsPeriod } from '@/stats/core/periods';
 
 /** Embudo de reserva para el equipo. Solo números y recorridos anónimos: ningún dato de jugadores. */
@@ -22,6 +29,8 @@ export class AdminFunnelService {
       `SELECT id, name, city, timezone FROM clubs WHERE lifecycle NOT IN ('lead','churned') ORDER BY name, id`,
     );
     const ranges = clubs.map((c) => this.range(period, c.timezone, now));
+    // Cada club con su propio período: la fecha local depende de su zona horaria.
+    const byClub = [clubs.map((c) => c.id), ranges.map((r) => r.from), ranges.map((r) => r.to)];
     const rows: { clubId: string; step: number; visits: number }[] = await this.ds.query(
       `SELECT club_id AS "clubId", step, count(*)::int AS visits FROM (
          SELECT e.club_id, coalesce(max(array_position($4::varchar[], e.name)), 1) AS step
@@ -29,13 +38,23 @@ export class AdminFunnelService {
          JOIN visit_events e ON e.club_id = r.club_id AND e.day BETWEEN r.from_day AND r.to_day
          GROUP BY e.club_id, e.visit_id
        ) v GROUP BY club_id, step`,
-      [clubs.map((c) => c.id), ranges.map((r) => r.from), ranges.map((r) => r.to), [...FUNNEL_STEPS]],
+      [...byClub, [...FUNNEL_STEPS]],
+    );
+    const devices: DeviceCount[] = await this.ds.query(
+      `SELECT e.device, count(DISTINCT (e.club_id, e.visit_id))::int AS visits,
+              count(DISTINCT (e.club_id, e.visit_id)) FILTER (WHERE e.name = 'booked')::int AS booked,
+              count(*) FILTER (WHERE e.name = 'booked')::int AS bookings
+       FROM unnest($1::uuid[], $2::date[], $3::date[]) AS r(club_id, from_day, to_day)
+       JOIN visit_events e ON e.club_id = r.club_id AND e.day BETWEEN r.from_day AND r.to_day
+       GROUP BY e.device`,
+      byClub,
     );
     const items = clubs.map(({ id, name, city }) => {
       const steps = countSteps(rows.filter((r) => r.clubId === id));
-      return { id, name, city, visits: steps[0].visits, booked: steps[5].visits, biggestLoss: biggestLoss(steps) };
+      // El último paso es "reservó": por posición fija se rompía al cambiar la cantidad de pasos.
+      return { id, name, city, visits: steps[0].visits, booked: steps.at(-1)!.visits, biggestLoss: biggestLoss(steps) };
     });
-    return { period, clubs: items.sort((a, b) => b.visits - a.visits) };
+    return { period, devices: countDevices(devices), clubs: items.sort((a, b) => b.visits - a.visits) };
   }
 
   async detail(clubId: string, period: StatsPeriod, device?: Device, now = new Date()) {

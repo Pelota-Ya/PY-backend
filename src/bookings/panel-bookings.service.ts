@@ -4,7 +4,7 @@ import { DataSource, Repository } from 'typeorm';
 import { AvailabilityService } from '@/availability/availability.service';
 import { instantToLocalDate } from '@/availability/core/local-time';
 import type { Club } from '@/clubs/club.entity';
-import { ApiError, notFound } from '@/common/api-error';
+import { ApiError, isApiError, isPgError, notFound, PG } from '@/common/api-error';
 import { Court } from '@/courts/court.entity';
 import { Customer } from '@/customers/customer.entity';
 import { CustomersService } from '@/customers/customers.service';
@@ -12,6 +12,9 @@ import { findUnscheduledDates, ruleClash } from '@/recurring-bookings/recurring-
 import { clashError } from '@/recurring-bookings/recurring-errors';
 import { Booking } from './booking.entity';
 import { cancelIfActive, insertBooking } from './booking-insert';
+import { classifyReplay, replayError } from './manual-replay';
+
+const IDEMPOTENCY_INDEX = 'bookings_club_idempotency_uq';
 
 export interface ManualBookingInput {
   kind: 'booking' | 'block';
@@ -22,6 +25,8 @@ export interface ManualBookingInput {
   customerPhone?: string;
   price?: number;
   blockReason?: string;
+  /** La genera el panel por cada hoja de "Nuevo turno": el mismo pedido repetido no crea otra reserva. */
+  idempotencyKey?: string;
 }
 
 @Injectable()
@@ -43,6 +48,37 @@ export class PanelBookingsService {
    * - Tampoco con una fecha de un turno fijo que el job todavía no agendó (RECURRING_CLASH), igual que en su alta.
    */
   async createManual(club: Club, userId: string | null, input: ManualBookingInput, now = new Date()) {
+    const key = input.idempotencyKey;
+    if (!key) return this.insertManual(club, userId, input, now);
+    const saved = await this.replay(club, key, input);
+    if (saved) return saved;
+    try {
+      return await this.insertManual(club, userId, input, now);
+    } catch (e) {
+      // Dos envíos con la misma clave a la vez: el segundo choca con el índice de la clave o, en la misma cancha, con
+      // el turno del primero (SLOT_TAKEN). En los dos casos ya hay una reserva con esa clave.
+      const lost =
+        isApiError(e, 'SLOT_TAKEN') ||
+        (isPgError(e, PG.UNIQUE_VIOLATION) && (e as { constraint?: string }).constraint === IDEMPOTENCY_INDEX);
+      const winner = lost ? await this.replay(club, key, input) : null;
+      if (winner) return winner;
+      throw e;
+    }
+  }
+
+  /** La reserva que ya se guardó con esta clave, si el pedido es el mismo; si no, por qué no se crea otra. */
+  private async replay(club: Club, key: string, input: ManualBookingInput) {
+    const saved = await this.bookings.findOne({
+      where: { clubId: club.id, idempotencyKey: key },
+      relations: { customer: true, court: true },
+    });
+    if (!saved) return null;
+    const kind = classifyReplay(saved, input);
+    if (kind !== 'same') throw replayError(kind, saved, saved.court.name, club.timezone);
+    return saved;
+  }
+
+  private async insertManual(club: Club, userId: string | null, input: ManualBookingInput, now: Date) {
     const court = await this.courts.findOneBy({ id: input.courtId, clubId: club.id });
     if (!court) throw notFound('No encontramos esa cancha.');
     const minutes = (input.endsAt.getTime() - input.startsAt.getTime()) / 60_000;
@@ -100,6 +136,7 @@ export class PanelBookingsService {
         status: 'confirmed',
         blockReason: input.kind === 'block' ? (input.blockReason ?? null) : null,
         createdByUserId: userId,
+        idempotencyKey: input.idempotencyKey ?? null,
       },
       club.name,
       async (em) => {
