@@ -15,9 +15,11 @@ import { AppModule } from '@/app.module';
 import { ApiExceptionFilter } from '@/common/api-exception.filter';
 import { Club } from '@/clubs/club.entity';
 import { ClubMember } from '@/clubs/club-member.entity';
+import { ClubImage } from '@/club-images/club-image.entity';
 import { Customer } from '@/customers/customer.entity';
 import { Booking } from '@/bookings/booking.entity';
 import { RecurringBooking } from '@/recurring-bookings/recurring-booking.entity';
+import { StorageService } from '@/storage/storage.service';
 import { User } from '@/users/user.entity';
 import { adminLogin } from './admin-login';
 
@@ -26,6 +28,7 @@ const mail = (who: string) => `${who}@test-admin-clubs.test`;
 const PEOPLE = ['boss', 'sales', 'support', 'owner'].map(mail);
 const SLUGS = ['test-admin-club', 'test-admin-club-2'];
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
+const PUBLIC_URL = 'https://fotos.test/club-images';
 
 /** Un alta: lleva el id que genera el formulario. */
 const fresh = <T extends object>(body: T) => ({ id: randomUUID(), ...body });
@@ -65,7 +68,11 @@ describe('Admin: clubes', () => {
   };
 
   beforeAll(async () => {
-    const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    // En CI no hay almacenamiento: las URLs de las fotos salen de esta base.
+    const mod = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(StorageService)
+      .useValue({ publicUrl: (key: string) => `${PUBLIC_URL}/${key}` })
+      .compile();
     app = mod.createNestApplication();
     app.use(cookieParser());
     app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
@@ -297,6 +304,28 @@ describe('Admin: clubes', () => {
       expect(sinPhone.body.message).not.toContain('WhatsApp');
       await set('pilot');
     });
+  });
+
+  it('la ficha muestra el logo, el banner y las fotos que subi� el club, en su orden, a todo el equipo', async () => {
+    const detail = (who = 'support') => http().get(`/admin/clubs/${clubId}`).set('Cookie', cookies[who]);
+    expect((await detail()).body.images).toEqual({ logo: null, banner: null, photos: [] });
+    const key = () => `img/${randomUUID()}.webp`;
+    const [logo, second, first] = [key(), key(), key()];
+    await ds.getRepository(ClubImage).insert([
+      { clubId, kind: 'logo', storageKey: logo, width: 512, height: 512, position: 0 },
+      { clubId, kind: 'photo', storageKey: second, width: 1200, height: 1600, position: 1 },
+      { clubId, kind: 'photo', storageKey: first, width: 1600, height: 900, position: 0 },
+    ]);
+    const { images } = (await detail()).body;
+    expect(images).toEqual({
+      logo: { url: `${PUBLIC_URL}/${logo}`, width: 512, height: 512 },
+      banner: null,
+      photos: [
+        { id: expect.any(String), url: `${PUBLIC_URL}/${first}`, width: 1600, height: 900 },
+        { id: expect.any(String), url: `${PUBLIC_URL}/${second}`, width: 1200, height: 1600 },
+      ],
+    });
+    for (const who of ['sales', 'boss']) expect((await detail(who)).body.images).toEqual(images);
   });
 
   it('"en riesgo": un piloto con 7 días sin usar el panel, sí; con 6, no', async () => {
