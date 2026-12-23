@@ -74,6 +74,7 @@ describe('Métricas del embudo', () => {
   beforeEach(() => ds.getRepository(VisitEvent).delete({ clubId: In([club.id, other.id]) }));
 
   it('guarda la visita con el día local del club, y un reintento no cuenta dos veces', async () => {
+    // `times_view` ya no lo manda la web, pero se acepta: una pestaña abierta con la versión vieja no pierde el envío.
     const payload = body(['club_view', 'times_view']);
     for (let i = 0; i < 2; i++) expect((await send(club.slug, payload)).status).toBe(202);
     const rows = await saved(payload.visitId);
@@ -226,10 +227,10 @@ describe('Métricas del embudo', () => {
 
   describe('lo que ve el equipo', () => {
     beforeEach(async () => {
+      // Una visita vieja, con el paso "entró a los horarios": cuenta igual que las nuevas.
       await send(club.slug, body(['club_view', 'times_view']));
-      await send(club.slug, body(['club_view', 'times_view', 'day_changed'], { device: 'desktop' }));
-      // Desde la portada: directo a los horarios.
-      await send(club.slug, body(['times_view', 'slot_selected', 'confirm_view', 'confirm_tapped', 'booked']));
+      await send(club.slug, body(['club_view', 'day_changed'], { device: 'desktop' }));
+      await send(club.slug, body(['club_view', 'slot_selected', 'confirm_view', 'confirm_tapped', 'booked']));
       await send(other.slug, body(['club_view']));
     });
 
@@ -237,13 +238,13 @@ describe('Métricas del embudo', () => {
       const r = await admin('/admin/stats/funnel');
       expect(r.status).toBe(200);
       const row = (id: string) => r.body.clubs.find((c: { id: string }) => c.id === id);
-      expect(row(club.id)).toMatchObject({ visits: 3, booked: 1, biggestLoss: { step: 'times_view', lost: 2 } });
+      expect(row(club.id)).toMatchObject({ visits: 3, booked: 1, biggestLoss: { step: 'club_view', lost: 2 } });
       expect(row(other.id)).toMatchObject({ visits: 1, booked: 0, biggestLoss: { step: 'club_view', lost: 1 } });
     });
 
     it('separa visitas y reservas de celular y de computadora, sumando todos los clubes', async () => {
       // Una visita que reserva dos veces cuenta una visita y dos reservas.
-      await send(other.slug, body(['times_view', 'booked', 'booked'], { device: 'desktop' }));
+      await send(other.slug, body(['club_view', 'booked', 'booked'], { device: 'desktop' }));
       type Row = { device: string; visits: number; booked: number; bookings: number };
       const devices = async (query = ''): Promise<Row[]> => (await admin(`/admin/stats/funnel${query}`)).body.devices;
       // La base local puede tener visitas de otros clubes: se mide la diferencia con y sin las de este test.
@@ -291,10 +292,10 @@ describe('Métricas del embudo', () => {
         expect(r.status).toBe(200);
         return r.body.steps.map((s: { visits: number }) => s.visits);
       };
-      expect(await visits('')).toEqual([3, 3, 1, 1, 1, 1]);
-      expect(await visits('?device=mobile')).toEqual([2, 2, 1, 1, 1, 1]);
-      expect(await visits('?device=desktop&period=this_month')).toEqual([1, 1, 0, 0, 0, 0]);
-      expect(await visits('?period=last_month')).toEqual([0, 0, 0, 0, 0, 0]);
+      expect(await visits('')).toEqual([3, 1, 1, 1, 1]);
+      expect(await visits('?device=mobile')).toEqual([2, 1, 1, 1, 1]);
+      expect(await visits('?device=desktop&period=this_month')).toEqual([1, 0, 0, 0, 0]);
+      expect(await visits('?period=last_month')).toEqual([0, 0, 0, 0, 0]);
     });
 
     it('compara con las reservas web reales y no devuelve el identificador de las visitas', async () => {

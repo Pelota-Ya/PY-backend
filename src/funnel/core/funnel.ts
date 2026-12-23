@@ -25,7 +25,8 @@ const PATHS_SHOWN = 10;
 
 /**
  * Cuántas visitas llegaron a cada paso "o más allá", a partir del último paso de cada una (1 = el primero).
- * Desde la portada se entra directo a los horarios: contando pasos sueltos habría más gente en el 3 que en el 1.
+ * Si se pierde un evento (o llega a confirmar desde un link compartido), contando pasos sueltos podría haber más gente
+ * en un paso que en el anterior.
  */
 export function countSteps(reached: { step: number; visits: number }[]): StepCount[] {
   return FUNNEL_STEPS.map((step, i) => ({
