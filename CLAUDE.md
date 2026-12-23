@@ -7,7 +7,7 @@ Backend único de Pelota Ya. Fuente de verdad de clubes, canchas, franjas, reser
 ## Stack
 - NestJS (última mayor estable) + TypeScript estricto (`strict: true`).
 - TypeORM 0.3 + PostgreSQL 16 (extensión `btree_gist` para la constraint anti-solapamiento).
-- Auth: `@nestjs/jwt` + cookie `httpOnly` `py_session` (sin Passport). Guards globales: Throttler → `JwtAuthGuard`. bcryptjs (12 rounds). La cuenta del jugador es opcional (`src/public/player`: cookie `py_player_session`, audiencia propia, validada en su controller).
+- Auth: `@nestjs/jwt` + cookie `httpOnly` `py_session` (sin Passport). Guards globales: Throttler → `JwtAuthGuard`. bcryptjs (12 rounds). La cuenta del jugador es opcional (`src/public/player`: cookie `py_player_session`, audiencia propia, validada en su controller; `bookings.player_id` guarda los turnos de "Mis turnos").
 - Validación: `class-validator` + `class-transformer`, `ValidationPipe` global con `whitelist: true, forbidNonWhitelisted: true, transform: true` (**no se relaja nunca**).
 - Fechas: `date-fns` + `@date-fns/tz` (`TZDate`). Helpers en `src/availability/core/local-time.ts`; nunca aritmética manual de offsets.
 - Teléfonos: `libphonenumber-js`. Jobs: `@nestjs/schedule`. Seguridad: `helmet`, `@nestjs/throttler`.

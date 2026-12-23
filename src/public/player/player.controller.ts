@@ -4,16 +4,29 @@ import type { Request, Response } from 'express';
 import { AuthService } from '@/auth/auth.service';
 import { Public } from '@/auth/decorators';
 import { sessionCookieOptions } from '@/auth/session-cookie';
+import type { Booking } from '@/bookings/booking.entity';
+import { publicBookingView } from '@/bookings/booking.views';
+import { PublicBookingsService } from '@/bookings/public-bookings.service';
 import { ApiError } from '@/common/api-error';
 import { GoogleTokenService } from './google-token.service';
 import { PLAYER_SESSION_COOKIE, PLAYER_SESSION_DAYS, PlayerAuthService } from './player-auth.service';
-import { GoogleLoginDto, PlayerLoginDto, RegisterPlayerDto, UpdatePlayerDto } from './player.dto';
+import {
+  CancelPlayerBookingDto,
+  GoogleLoginDto,
+  LinkBookingDto,
+  PlayerLoginDto,
+  RegisterPlayerDto,
+  UpdatePlayerDto,
+} from './player.dto';
 import type { Player } from './player.entity';
 
 /** Entradas por minuto desde una misma conexión: frena las pruebas de contraseñas y el cálculo de bcrypt sin parar. */
 const ENTRY_LIMIT = { default: { limit: 10, ttl: 60_000 } };
 
+const signInFirst = () => new ApiError(HttpStatus.UNAUTHORIZED, 'UNAUTHORIZED', 'Entrá a tu cuenta para continuar.');
+
 const view = (p: Player) => ({ name: p.name, email: p.email, phone: p.phoneE164 });
+const bookingView = (b: Booking) => ({ id: b.id, ...publicBookingView(b) });
 
 /**
  * Cuenta opcional del jugador. Es @Public() para el guard global porque ese guard solo conoce las sesiones del panel y
@@ -27,6 +40,7 @@ export class PlayerController {
     private readonly players: PlayerAuthService,
     private readonly google: GoogleTokenService,
     private readonly auth: AuthService,
+    private readonly bookings: PublicBookingsService,
   ) {}
 
   @Throttle(ENTRY_LIMIT)
@@ -72,10 +86,41 @@ export class PlayerController {
   @Patch('me')
   @Header('Cache-Control', 'no-store')
   async update(@Req() req: Request, @Body() dto: UpdatePlayerDto) {
-    const player = await this.players.fromToken(req.cookies?.[PLAYER_SESSION_COOKIE]);
-    const updated = player && (await this.players.update(player, dto));
-    if (!updated) throw new ApiError(HttpStatus.UNAUTHORIZED, 'UNAUTHORIZED', 'Entrá a tu cuenta para continuar.');
+    const updated = await this.players.update(await this.current(req), dto);
+    if (!updated) throw signInFirst();
     return { player: view(updated) };
+  }
+
+  @Get('bookings')
+  @Header('Cache-Control', 'no-store')
+  async myBookings(@Req() req: Request) {
+    const { id } = await this.current(req);
+    const bookings = await this.bookings.listByPlayer(id);
+    return { bookings: bookings.map(bookingView) };
+  }
+
+  @Throttle(ENTRY_LIMIT)
+  @Post('bookings')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  async linkBooking(@Req() req: Request, @Body() dto: LinkBookingDto) {
+    const { id } = await this.current(req);
+    return { booking: bookingView(await this.bookings.linkToPlayer(dto.manageToken, id)) };
+  }
+
+  @Throttle(ENTRY_LIMIT)
+  @Post('cancel-booking')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  async cancelBooking(@Req() req: Request, @Body() dto: CancelPlayerBookingDto) {
+    const { id } = await this.current(req);
+    return { booking: bookingView(await this.bookings.cancelByPlayer(dto.bookingId, id)) };
+  }
+
+  private async current(req: Request): Promise<Player> {
+    const player = await this.players.fromToken(req.cookies?.[PLAYER_SESSION_COOKIE]);
+    if (!player) throw signInFirst();
+    return player;
   }
 
   private async enter(res: Response, player: Player, current?: string) {

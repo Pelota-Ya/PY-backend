@@ -1,6 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
-import { DataSource, In, MoreThan, Repository } from 'typeorm';
+import { DataSource, In, IsNull, MoreThan, Repository } from 'typeorm';
 import { AvailabilityService } from '@/availability/availability.service';
 import type { Slot } from '@/availability/core/slots';
 import type { Club } from '@/clubs/club.entity';
@@ -15,6 +15,14 @@ import { cancelIfActive, insertBooking, slotTaken } from './booking-insert';
 
 /** El link de gestión deja de funcionar 7 días después del turno (no exponer datos para siempre). */
 const TOKEN_TTL_AFTER_END_MS = 7 * 24 * 3600_000;
+
+/** shortcut: "Mis turnos" trae los últimos 50 sin paginar; paginar cuando un jugador tenga más. */
+const PLAYER_BOOKINGS_MAX = 50;
+
+/** Solo quien acaba de reservar por la web suma el turno a su cuenta: un link viejo o compartido no alcanza. */
+const LINK_WINDOW_MS = 30 * 60_000;
+
+const VIEW_RELATIONS = { court: { sport: true }, club: true, customer: true } as const;
 
 export interface CreatePublicBookingInput {
   courtId: string;
@@ -122,7 +130,7 @@ export class PublicBookingsService {
   async findByToken(token: string, now = new Date()) {
     const b = await this.bookings.findOne({
       where: { manageTokenHash: hashToken(token) },
-      relations: { court: { sport: true }, club: true, customer: true },
+      relations: VIEW_RELATIONS,
     });
     if (!b || now.getTime() > b.endsAt.getTime() + TOKEN_TTL_AFTER_END_MS)
       throw notFound('No encontramos esa reserva.');
@@ -130,7 +138,37 @@ export class PublicBookingsService {
   }
 
   async cancelByToken(token: string, now = new Date()) {
+    return this.cancel(await this.findByToken(token, now), now);
+  }
+
+  /** Los turnos guardados en la cuenta del jugador, de todos los clubes, del más nuevo al más viejo. */
+  listByPlayer(playerId: string) {
+    return this.bookings.find({
+      where: { playerId },
+      relations: VIEW_RELATIONS,
+      order: { startsAt: 'DESC' },
+      take: PLAYER_BOOKINGS_MAX,
+    });
+  }
+
+  /** Suma a la cuenta un turno del que se tiene el link. Si ya es de otra cuenta no se lo saca. */
+  async linkToPlayer(token: string, playerId: string, now = new Date()) {
     const b = await this.findByToken(token, now);
+    if (b.playerId === playerId) return b;
+    if (b.source !== 'web' || now.getTime() - b.createdAt.getTime() > LINK_WINDOW_MS)
+      throw notFound('No encontramos esa reserva.');
+    const { affected } = await this.bookings.update({ id: b.id, playerId: IsNull() }, { playerId });
+    if (!affected) throw notFound('No encontramos esa reserva.');
+    return b;
+  }
+
+  async cancelByPlayer(id: string, playerId: string, now = new Date()) {
+    const b = await this.bookings.findOne({ where: { id, playerId }, relations: VIEW_RELATIONS });
+    if (!b) throw notFound('No encontramos esa reserva.');
+    return this.cancel(b, now);
+  }
+
+  private async cancel(b: Booking, now: Date) {
     if (!ACTIVE_STATUSES.includes(b.status))
       throw new ApiError(HttpStatus.CONFLICT, 'NOT_ACTIVE', 'Esta reserva ya no está activa.');
     // La política de cancelación es para turnos confirmados: una pendiente se puede soltar siempre.
@@ -149,7 +187,7 @@ export class PublicBookingsService {
   private loadView(id: string) {
     return this.bookings.findOneOrFail({
       where: { id },
-      relations: { court: { sport: true }, club: true, customer: true },
+      relations: VIEW_RELATIONS,
     });
   }
 }
