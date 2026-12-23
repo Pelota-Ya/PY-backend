@@ -51,7 +51,8 @@ export class AdminFunnelService {
     );
     const items = clubs.map(({ id, name, city }) => {
       const steps = countSteps(rows.filter((r) => r.clubId === id));
-      return { id, name, city, visits: steps[0].visits, booked: steps[5].visits, biggestLoss: biggestLoss(steps) };
+      // El último paso es "reservó": por posición fija se rompía al cambiar la cantidad de pasos.
+      return { id, name, city, visits: steps[0].visits, booked: steps.at(-1)!.visits, biggestLoss: biggestLoss(steps) };
     });
     return { period, devices: countDevices(devices), clubs: items.sort((a, b) => b.visits - a.visits) };
   }

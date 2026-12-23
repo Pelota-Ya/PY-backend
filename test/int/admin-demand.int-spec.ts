@@ -10,6 +10,7 @@ import * as bcrypt from 'bcryptjs';
 import cookieParser from 'cookie-parser';
 import request from 'supertest';
 import { DataSource, In } from 'typeorm';
+import { AdminDemandService } from '@/admin/admin-demand.service';
 import { AppModule } from '@/app.module';
 import { addLocalDays, instantToLocalDate } from '@/availability/core/local-time';
 import { Club } from '@/clubs/club.entity';
@@ -43,7 +44,7 @@ describe('Demanda no atendida en el admin', () => {
   };
 
   /** Una visita anónima con sus eventos en orden, `daysAgo` días antes de hoy (hora del club). */
-  async function visit(club: Club, events: Ev[], daysAgo = 1) {
+  async function visit(club: Club, events: Ev[], daysAgo = 0) {
     const visitId = randomUUID();
     await ds.getRepository(VisitEvent).insert(
       events.map(([name, extra = {}], seq) => ({
@@ -83,32 +84,28 @@ describe('Demanda no atendida en el admin', () => {
     const thu = { wantedDay: 4 };
     const thu21 = { wantedDay: 4, wantedHour: 21 };
     // Tres visitas encontraron el jueves lleno; una de ellas lo miró dos veces (cuenta una).
-    await visit(busy, [['club_view'], ['times_view'], ['no_slots', thu], ['day_changed'], ['no_slots', thu]]);
-    await visit(busy, [['times_view'], ['no_slots', thu]]);
-    await visit(busy, [['times_view'], ['no_slots', { wantedDay: 5 }]]);
+    await visit(busy, [['club_view'], ['no_slots', thu], ['day_changed'], ['no_slots', thu]]);
+    await visit(busy, [['club_view'], ['no_slots', thu]]);
+    await visit(busy, [['club_view'], ['no_slots', { wantedDay: 5 }]]);
     // Dos se quedaron sin el jueves 21 al confirmar; una eligió otro y reservó. Como la visita reservó, sus horarios
     // elegidos llegan sin día ni hora (la API los borra): el turno ocupado sí queda.
+    await visit(busy, [['club_view'], ['slot_selected', thu21], ['confirm_error', { detail: 'slot_taken', ...thu21 }]]);
     await visit(busy, [
-      ['times_view'],
-      ['slot_selected', thu21],
-      ['confirm_error', { detail: 'slot_taken', ...thu21 }],
-    ]);
-    await visit(busy, [
-      ['times_view'],
+      ['club_view'],
       ['slot_selected'],
       ['confirm_error', { detail: 'slot_taken', ...thu21 }],
       ['slot_selected'],
       ['booked'],
     ]);
     // Un error que no es de turno ocupado no suma.
-    await visit(busy, [['times_view'], ['confirm_error', { detail: 'bad_phone' }]]);
-    // Una visita de una web vieja, sin el turno buscado: cuenta en los totales, no en las celdas.
+    await visit(busy, [['club_view'], ['confirm_error', { detail: 'bad_phone' }]]);
+    // Una visita de una web vieja ("entró a los horarios", sin el turno buscado): cuenta en los totales, no en las celdas.
     await visit(busy, [['times_view'], ['no_slots']]);
     // Fuera de las últimas 4 semanas: no cuenta.
-    await visit(busy, [['times_view'], ['no_slots', thu]], 40);
+    await visit(busy, [['club_view'], ['no_slots', thu]], 40);
     // Club tranquilo: vio horarios y reservó.
-    await visit(calm, [['times_view'], ['slot_selected', { wantedDay: 2, wantedHour: 20 }], ['booked']]);
-    await visit(lead, [['times_view'], ['no_slots', thu]]);
+    await visit(calm, [['club_view'], ['slot_selected', { wantedDay: 2, wantedHour: 20 }], ['booked']]);
+    await visit(lead, [['club_view'], ['no_slots', thu]]);
   });
 
   afterAll(async () => {
@@ -128,7 +125,7 @@ describe('Demanda no atendida en el admin', () => {
       slotTaken: 2,
       from: addLocalDays(today, -27),
       to: today,
-      measuredSince: addLocalDays(today, -1),
+      measuredSince: today,
       fullDays: [
         { dayOfWeek: 4, visits: 2 },
         { dayOfWeek: 5, visits: 1 },
@@ -152,6 +149,35 @@ describe('Demanda no atendida en el admin', () => {
       fullDays: [],
       takenSlots: [],
     });
+  });
+
+  it('antes de la pantalla única, abrir el link no era ver los horarios', async () => {
+    const service = app.get(AdminDemandService);
+    const now = new Date('2026-12-25T15:00:00Z');
+    const calmOf = async () => (await service.list('last_4_weeks', now)).clubs.find((c) => c.id === calm.id)!;
+    const before = await calmOf();
+    const ids = [randomUUID(), randomUUID()];
+    // Solo el perfil, el 20 (pantallas separadas): no vio horarios. Lo mismo el 23 sí los vio, y se fue sin reservar.
+    const rows = (['2026-12-20', '2026-12-23'] as const).map((day, i) => ({
+      clubId: calm.id,
+      visitId: ids[i],
+      seq: 0,
+      day,
+      device: 'mobile' as const,
+      name: 'club_view' as const,
+      detail: null,
+      elapsedSeconds: 0,
+      wantedDay: null,
+      wantedHour: null,
+    }));
+    await ds.getRepository(VisitEvent).insert(rows);
+    try {
+      const after = await calmOf();
+      expect(after.timesVisits - before.timesVisits).toBe(1);
+      expect(after.leftWithoutBooking - before.leftWithoutBooking).toBe(1);
+    } finally {
+      await ds.getRepository(VisitEvent).delete({ visitId: In(ids) });
+    }
   });
 
   it('no devuelve el identificador de las visitas', async () => {

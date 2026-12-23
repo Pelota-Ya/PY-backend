@@ -10,40 +10,44 @@ const visit = (...events: (VisitEventName | ConfirmError)[]): VisitLog => {
   );
 };
 const counts = (visits: VisitLog[]) => computeFunnel(visits).steps.map((s) => s.visits);
-const FULL = visit('club_view', 'times_view', 'slot_selected', 'confirm_view', 'confirm_tapped', 'booked');
+const FULL = visit('club_view', 'slot_selected', 'confirm_view', 'confirm_tapped', 'booked');
 
 describe('embudo de reserva', () => {
   it('cada paso cuenta a los que llegaron hasta ahí o más allá', () => {
-    expect(counts([FULL, visit('club_view'), visit('club_view', 'times_view')])).toEqual([3, 2, 1, 1, 1, 1]);
+    expect(counts([FULL, visit('club_view'), visit('club_view', 'slot_selected')])).toEqual([3, 2, 1, 1, 1]);
   });
 
-  it('quien entra por la portada, directo a los horarios, también cuenta en el primer paso', () => {
-    expect(counts([visit('times_view', 'confirm_view')])).toEqual([1, 1, 1, 1, 0, 0]);
+  it('una visita sin el primer paso (llegó a confirmar directo) también cuenta en él', () => {
+    expect(counts([visit('confirm_view')])).toEqual([1, 1, 1, 0, 0]);
+  });
+
+  it('las visitas viejas, con "entró a los horarios", cuentan como que abrieron el link', () => {
+    expect(counts([visit('times_view'), visit('club_view', 'times_view', 'slot_selected')])).toEqual([2, 1, 0, 0, 0]);
   });
 
   it('volver atrás no resta, y reservar dos veces en la misma visita cuenta una', () => {
-    const f = computeFunnel([visit('times_view', 'confirm_view', 'went_back', 'times_view', 'booked', 'booked')]);
+    const f = computeFunnel([visit('club_view', 'confirm_view', 'went_back', 'club_view', 'booked', 'booked')]);
     expect(f.steps.at(-1)).toEqual({ step: 'booked', visits: 1 });
     expect(f.measuredBookings).toBe(2);
   });
 
   it('una visita de la que solo llegó un toque suelto cuenta como que abrió el link', () => {
-    expect(counts([visit('call_tapped')])).toEqual([1, 0, 0, 0, 0, 0]);
+    expect(counts([visit('call_tapped')])).toEqual([1, 0, 0, 0, 0]);
   });
 
   it('dice en qué paso se quedó más gente', () => {
     const steps = countSteps([
       { step: 1, visits: 2 },
       { step: 2, visits: 5 },
-      { step: 6, visits: 3 },
+      { step: 5, visits: 3 },
     ]);
-    expect(biggestLoss(steps)).toEqual({ step: 'times_view', lost: 5 });
-    expect(biggestLoss(countSteps([{ step: 6, visits: 3 }]))).toBeNull();
+    expect(biggestLoss(steps)).toEqual({ step: 'slot_selected', lost: 5 });
+    expect(biggestLoss(countSteps([{ step: 5, visits: 3 }]))).toBeNull();
   });
 
   it('un motivo repetido cuenta una vez por visita, y separa a los que no reservaron', () => {
     const f = computeFunnel([
-      visit('times_view', 'no_slots', 'day_changed', 'no_slots'),
+      visit('club_view', 'no_slots', 'day_changed', 'no_slots'),
       visit('confirm_tapped', 'bad_phone', 'confirm_tapped', 'bad_phone', 'confirm_tapped', 'booked'),
       visit('confirm_tapped', 'bad_phone'),
     ]);
@@ -60,20 +64,20 @@ describe('embudo de reserva', () => {
 
   it('junta los recorridos iguales aunque cambie cuántas veces repitió lo mismo', () => {
     const f = computeFunnel([
-      visit('times_view', 'day_changed', 'day_changed'),
-      visit('times_view', 'day_changed', 'day_changed', 'day_changed'),
-      visit('times_view'),
+      visit('club_view', 'day_changed', 'day_changed'),
+      visit('club_view', 'day_changed', 'day_changed', 'day_changed'),
+      visit('club_view'),
       FULL,
     ]);
     expect(f.paths.left).toEqual([
       {
         steps: [
-          { name: 'times_view', detail: null, repeated: false },
+          { name: 'club_view', detail: null, repeated: false },
           { name: 'day_changed', detail: null, repeated: true },
         ],
         visits: 2,
       },
-      { steps: [{ name: 'times_view', detail: null, repeated: false }], visits: 1 },
+      { steps: [{ name: 'club_view', detail: null, repeated: false }], visits: 1 },
     ]);
     expect(f.paths.booked).toHaveLength(1);
   });
@@ -87,7 +91,7 @@ describe('embudo de reserva', () => {
 
   it('sin visitas da todo en cero', () => {
     expect(computeFunnel([])).toMatchObject({ visits: 0, biggestLoss: null, reasons: [], contacts: [] });
-    expect(counts([])).toEqual([0, 0, 0, 0, 0, 0]);
+    expect(counts([])).toEqual([0, 0, 0, 0, 0]);
   });
 });
 
