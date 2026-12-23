@@ -23,7 +23,7 @@ import { PanelBookingViewsService } from './bookings/panel-booking-views.service
 import { BookingMoverService } from './bookings/booking-mover.service';
 import { PanelBookingsService } from './bookings/panel-bookings.service';
 import { PublicBookingsService } from './bookings/public-bookings.service';
-import { ClubImagesService } from './club-images/club-images.service';
+import { ClubImagesModule } from './club-images/club-images.module';
 import { ClubsService } from './clubs/clubs.service';
 import { TurnstileService } from './common/turnstile.service';
 import { ENTITIES } from './config/entities';
@@ -60,7 +60,6 @@ import { RecurringDatesService } from './recurring-bookings/recurring-dates.serv
 import { RecurringEditorService } from './recurring-bookings/recurring-editor.service';
 import { RecurringMaterializerService } from './recurring-bookings/recurring-materializer.service';
 import { RecurringRequestsService } from './recurring-bookings/recurring-requests.service';
-import { StorageService } from './storage/storage.service';
 
 @Module({
   imports: [
@@ -75,6 +74,7 @@ import { StorageService } from './storage/storage.service';
     AuthModule,
     AdminModule,
     BillingModule,
+    ClubImagesModule,
   ],
   controllers: [
     HealthController,
@@ -130,8 +130,6 @@ import { StorageService } from './storage/storage.service';
     NotificationsService,
     VisitEventsService,
     TurnPaymentsService,
-    StorageService,
-    ClubImagesService,
   ],
 })
 export class AppModule {}

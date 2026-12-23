@@ -6,6 +6,7 @@ import { Booking } from '@/bookings/booking.entity';
 import { Court } from '@/courts/court.entity';
 import { ClubStatsService } from '@/stats/club-stats.service';
 import { BillingModule } from '@/billing/billing.module';
+import { ClubImagesModule } from '@/club-images/club-images.module';
 import { AdminAuthController } from './admin-auth.controller';
 import { AdminBillingController } from './admin-billing.controller';
 import { AdminCancellationsService } from './admin-cancellations.service';
@@ -26,7 +27,7 @@ import { AdminTwoFactorService } from './admin-two-factor.service';
 /** Rutas /admin/** para pelota-ya-admin. La sesión y los roles los resuelve AuthModule (global). */
 @Module({
   // Booking y Court: la ocupación usa el mismo cálculo que el resumen del panel (ClubStatsService).
-  imports: [BillingModule, TypeOrmModule.forFeature([Booking, Court])],
+  imports: [BillingModule, ClubImagesModule, TypeOrmModule.forFeature([Booking, Court])],
   controllers: [
     AdminAuthController,
     AdminBillingController,
