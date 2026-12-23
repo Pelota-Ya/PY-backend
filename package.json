@@ -26,6 +26,7 @@
     "lint": "eslint ."
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1196.0",
     "@date-fns/tz": "^1.5.0",
     "@nestjs/common": "^11.2.12",
     "@nestjs/core": "^11.2.12",
@@ -42,10 +43,12 @@
     "dotenv": "^18.0.10",
     "helmet": "^8.3.0",
     "libphonenumber-js": "^1.13.17",
+    "multer": "^2.5.0",
     "pg": "^8.23.1",
     "qrcode": "^1.5.4",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
+    "sharp": "^0.35.6",
     "typeorm": "^0.3.31",
     "typeorm-naming-strategies": "^4.1.0",
     "zod": "^4.6.7"
@@ -57,6 +60,7 @@
     "@types/cookie-parser": "^1.4.10",
     "@types/express": "^5.0.6",
     "@types/jest": "^30.0.0",
+    "@types/multer": "^2.3.0",
     "@types/node": "^24.19.4",
     "@types/qrcode": "^1.5.6",
     "@types/supertest": "^7.2.1",

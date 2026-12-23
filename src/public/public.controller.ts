@@ -6,6 +6,7 @@ import { Public } from '@/auth/decorators';
 import { AvailabilityService } from '@/availability/availability.service';
 import { publicBookingView } from '@/bookings/booking.views';
 import { PublicBookingsService } from '@/bookings/public-bookings.service';
+import { ClubImagesService } from '@/club-images/club-images.service';
 import { ClubsService } from '@/clubs/clubs.service';
 import { notFound } from '@/common/api-error';
 import { MANAGE_TOKEN } from '@/common/tokens';
@@ -31,6 +32,7 @@ export class PublicController {
     private readonly turnstile: TurnstileService,
     private readonly directory: ClubDirectoryService,
     private readonly visits: VisitEventsService,
+    private readonly images: ClubImagesService,
     @InjectRepository(Court) private readonly courts: Repository<Court>,
   ) {}
 
@@ -43,11 +45,14 @@ export class PublicController {
   @Get('clubs/:slug')
   async club(@Param('slug') slug: string) {
     const club = await this.clubs.findPublicBySlug(slug);
-    const courts = await this.courts.find({
-      where: { clubId: club.id, active: true },
-      relations: { sport: true, priceRules: true },
-      order: { sortOrder: 'ASC', name: 'ASC' },
-    });
+    const [courts, images] = await Promise.all([
+      this.courts.find({
+        where: { clubId: club.id, active: true },
+        relations: { sport: true, priceRules: true },
+        order: { sortOrder: 'ASC', name: 'ASC' },
+      }),
+      this.images.view(club.id),
+    ]);
     const sports = [...new Map(courts.map((c) => [c.sport.code, { code: c.sport.code, name: c.sport.name }])).values()];
     return {
       name: club.name,
@@ -59,6 +64,9 @@ export class PublicController {
       cancellationHours: club.cancellationHours,
       bookingWindowDays: club.bookingWindowDays,
       playersChooseCourt: club.playersChooseCourt,
+      logoUrl: images.logo?.url ?? null,
+      bannerUrl: images.banner?.url ?? null,
+      photos: images.photos.map(({ url, width, height }) => ({ url, width, height })),
       today: this.availability.today(club),
       sports,
       courts: courts.map((c) => {

@@ -7,6 +7,13 @@ const base = {
   TOTP_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64url'),
   CORS_ORIGINS: 'https://panel.pelotaya.com.ar',
 };
+/** Lo que producción exige para las fotos (lo prueba el bloque de STORAGE_*). */
+const prodStorage = {
+  STORAGE_BUCKET: 'club-images',
+  STORAGE_ACCESS_KEY_ID: 'id',
+  STORAGE_SECRET_ACCESS_KEY: 'secret',
+  STORAGE_PUBLIC_URL: 'https://fotos.pelotaya.com.ar',
+};
 
 describe('TURNSTILE_TEST_SECRET', () => {
   it('reconoce las tres claves secretas de prueba de Cloudflare', () => {
@@ -46,6 +53,7 @@ describe('parseEnv: reglas de producción de Turnstile', () => {
   it('en producción con clave real y dominios: OK (normaliza la lista)', () => {
     const e = parseEnv({
       ...base,
+      ...prodStorage,
       NODE_ENV: 'production',
       TURNSTILE_SECRET_KEY: '0x-real-secret',
       TURNSTILE_ALLOWED_HOSTNAMES: 'PelotaYa.com.ar, www.pelotaya.com.ar',
@@ -59,6 +67,7 @@ describe('parseEnv: reglas de producción de Turnstile', () => {
 describe('parseEnv: COOKIE_DOMAIN', () => {
   const prod = {
     ...base,
+    ...prodStorage,
     NODE_ENV: 'production',
     TURNSTILE_SECRET_KEY: '0x-real-secret',
     TURNSTILE_ALLOWED_HOSTNAMES: 'pelotaya.com.ar',
@@ -118,5 +127,72 @@ describe('parseEnv: BILLING_*', () => {
       'https://mpago.la/2abc',
     );
     expect(() => parseEnv({ ...local, BILLING_WHATSAPP: '+54 9 2923' })).toThrow(/BILLING_WHATSAPP/);
+  });
+});
+
+describe('parseEnv: STORAGE_* (fotos del club)', () => {
+  const local = { ...base, TURNSTILE_SECRET_KEY: TEST_KEY };
+  const storage = {
+    STORAGE_ENDPOINT: 'http://localhost:9010',
+    STORAGE_BUCKET: 'club-images',
+    STORAGE_ACCESS_KEY_ID: 'pelotaya',
+    STORAGE_SECRET_ACCESS_KEY: 'pelotaya_local',
+    STORAGE_PUBLIC_URL: 'http://localhost:9010/club-images/',
+  };
+
+  it('en local se puede arrancar sin almacenamiento', () => {
+    expect(parseEnv(local).STORAGE_BUCKET).toBeUndefined();
+  });
+
+  it('a medias no arranca: diría que subió una foto que nadie puede ver', () => {
+    expect(() => parseEnv({ ...local, ...storage, STORAGE_PUBLIC_URL: '' })).toThrow(/STORAGE_PUBLIC_URL/);
+  });
+
+  it('saca la barra final de la URL pública y usa us-east-1 si no hay región', () => {
+    const e = parseEnv({ ...local, ...storage });
+    expect([e.STORAGE_PUBLIC_URL, e.STORAGE_REGION]).toEqual(['http://localhost:9010/club-images', 'us-east-1']);
+  });
+
+  const prod = {
+    ...base,
+    NODE_ENV: 'production',
+    TURNSTILE_SECRET_KEY: '0x4AAAAAAAREAL',
+    TURNSTILE_ALLOWED_HOSTNAMES: 'pelotaya.com.ar',
+    COOKIE_DOMAIN: '.pelotaya.com.ar',
+    WEB_PROXY_SECRET: 'x'.repeat(48),
+  };
+  const supabase = {
+    STORAGE_ENDPOINT: 'https://abc.storage.supabase.co/storage/v1/s3',
+    STORAGE_BUCKET: 'club-images',
+    STORAGE_ACCESS_KEY_ID: 'id-real',
+    STORAGE_SECRET_ACCESS_KEY: 'secreto-real',
+    STORAGE_PUBLIC_URL: 'https://abc.supabase.co/storage/v1/object/public/club-images',
+  };
+
+  it('en producción es obligatorio', () => {
+    expect(() => parseEnv(prod)).toThrow(/STORAGE_BUCKET/);
+  });
+
+  it('en producción arranca con Supabase', () => {
+    expect(parseEnv({ ...prod, ...supabase }).STORAGE_BUCKET).toBe('club-images');
+  });
+
+  it('en producción no arranca con los valores locales del .env.example', () => {
+    expect(() => parseEnv({ ...prod, ...storage, STORAGE_PUBLIC_URL: supabase.STORAGE_PUBLIC_URL })).toThrow(
+      /almacenamiento local/,
+    );
+    expect(() => parseEnv({ ...prod, ...supabase, STORAGE_SECRET_ACCESS_KEY: 'pelotaya_local' })).toThrow(
+      /almacenamiento local/,
+    );
+  });
+
+  it('en producción las URLs van con https', () => {
+    expect(() => parseEnv({ ...prod, ...supabase, STORAGE_PUBLIC_URL: 'http://fotos.pelotaya.com.ar' })).toThrow(
+      /STORAGE_PUBLIC_URL: en producción tiene que empezar con https/,
+    );
+  });
+
+  it('con Supabase, sin el endpoint S3 no arranca (iría a AWS)', () => {
+    expect(() => parseEnv({ ...local, ...supabase, STORAGE_ENDPOINT: '' })).toThrow(/STORAGE_ENDPOINT/);
   });
 });
