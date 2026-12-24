@@ -28,7 +28,7 @@ const EMAIL = 'staff@test-recurring-unskip.test';
 const SLUGS = ['test-recurring-unskip', 'test-recurring-unskip-otro'];
 const h = (hours: number) => hours * 60;
 
-type Upcoming = { startsAt: string; status: string };
+type Upcoming = { date: string; startsAt: string; status: string; courtBlocked: boolean };
 
 describe('Panel: volver a agendar una fecha salteada', () => {
   let app: INestApplication;
@@ -179,6 +179,66 @@ describe('Panel: volver a agendar una fecha salteada', () => {
       .getRepository(Booking)
       .findOneByOrFail({ recurringBookingId: rule.id, startsAt: localToInstant(week2, h(12), TZ) });
     expect(b.status).toBe('cancelled');
+  });
+
+  it('una fecha salteada avisa si un bloqueo la tapa, y deja de avisar cuando se quita', async () => {
+    const rule = await create(h(17));
+    const read = async () => {
+      const r = await http().get(base()).set('Cookie', cookie);
+      expect(r.status).toBe(200);
+      const { upcoming } = (r.body as { id: string; upcoming: Upcoming[] }[]).find((x) => x.id === rule.id)!;
+      return upcoming.find((u) => u.date === week2);
+    };
+    await post(`${rule.id}/skip`, { date: week2 });
+    const bookings = ds.getRepository(Booking);
+    const block = (courtId: string, from: number) =>
+      bookings.save({
+        clubId: club.id,
+        courtId,
+        startsAt: localToInstant(week2, from, TZ),
+        endsAt: localToInstant(week2, from + 60, TZ),
+        kind: 'block',
+        source: 'manual',
+      });
+
+    // Un bloqueo que termina justo cuando empieza el turno no lo tapa.
+    const before = await block(court.id, h(16));
+    expect(await read()).toMatchObject({ status: 'skipped', courtBlocked: false });
+    await bookings.update({ id: before.id }, { status: 'cancelled' });
+
+    const over = await block(court.id, h(17) + 30);
+    expect(await read()).toMatchObject({ status: 'skipped', courtBlocked: true });
+    await bookings.update({ id: over.id }, { status: 'cancelled' });
+    expect(await read()).toMatchObject({ status: 'skipped', courtBlocked: false });
+    expect((await post(`${rule.id}/unskip`, { date: week2 })).status).toBe(201);
+  });
+
+  it('una fecha movida a otra cancha y salteada mira los bloqueos de esa otra cancha', async () => {
+    const rule = await create(h(19));
+    const other = await ds
+      .getRepository(Court)
+      .save({ clubId: club.id, name: 'Cancha 2', sportCode: 'futbol5', slotMinutes: 60 });
+    const bookings = ds.getRepository(Booking);
+    await bookings.update(
+      { recurringBookingId: rule.id, occurrenceDate: week2 },
+      { courtId: other.id, occurrenceMoved: true },
+    );
+    await bookings.save({
+      clubId: club.id,
+      courtId: other.id,
+      startsAt: localToInstant(week2, h(19), TZ),
+      endsAt: localToInstant(week2, h(20), TZ),
+      kind: 'block',
+      source: 'manual',
+      status: 'cancelled',
+    });
+    const free = await post(`${rule.id}/skip`, { date: week2 });
+    expect((free.body.upcoming as Upcoming[]).find((u) => u.date === week2)).toMatchObject({ courtBlocked: false });
+
+    await bookings.update({ courtId: other.id, kind: 'block' }, { status: 'confirmed' });
+    const r = await http().get(base()).set('Cookie', cookie);
+    const { upcoming } = (r.body as { id: string; upcoming: Upcoming[] }[]).find((x) => x.id === rule.id)!;
+    expect(upcoming.find((u) => u.date === week2)).toMatchObject({ status: 'skipped', courtBlocked: true });
   });
 
   it('una fecha movida a otro día y salteada no vuelve sobre otro turno fijo de ese otro día', async () => {

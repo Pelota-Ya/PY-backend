@@ -69,6 +69,16 @@ export async function lockOccurrence(
   return { rule, occ, row };
 }
 
+/**
+ * Dónde y cuándo volvería a quedar una fecha salteada: donde la habían movido o, si no, en el horario de hoy del turno
+ * fijo (pudo cambiar después de saltearla). null: ese día ya no le toca.
+ */
+export function unskipSlot(rule: RecurringBooking, row: Booking, tz: string) {
+  if (row.occurrenceMoved) return { courtId: row.courtId, startsAt: row.startsAt, endsAt: row.endsAt };
+  const occ = occurrencesBetween(rule, row.occurrenceDate!, 1, tz)[0];
+  return occ ? { courtId: rule.courtId, startsAt: occ.startsAt, endsAt: occ.endsAt } : null;
+}
+
 /** Corre el cambio en una transacción: si la cancha se ocupó, SLOT_TAKEN; si chocó el código corto, reintenta. */
 export async function occurrenceTransaction(ds: DataSource, change: (em: EntityManager) => Promise<void>) {
   for (let attempt = 1; ; attempt++) {

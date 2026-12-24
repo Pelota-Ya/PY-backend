@@ -215,24 +215,22 @@ export class RecurringBookingsService {
         where: { recurringBookingId: In(ids), resolved: false, startsAt: MoreThan(now) },
       }),
       this.ds.getRepository(Booking).find({
-        where: {
-          clubId,
-          courtId: In(rules.map((r) => r.courtId)),
-          kind: 'block',
-          status: In(ACTIVE_STATUSES),
-          endsAt: MoreThan(now),
-        },
+        // De todo el club: una fecha movida puede estar en otra cancha que la del turno fijo.
+        where: { clubId, kind: 'block', status: In(ACTIVE_STATUSES), endsAt: MoreThan(now) },
         select: { id: true, courtId: true, startsAt: true, endsAt: true },
       }),
     ]);
     // Se calcula al leer: si el bloqueo se quita, la fecha vuelve sola a agendarse.
-    const blocked = await findUnscheduledDates(this.ds.manager, clubId, blocks, tz, now);
+    const ownCourts = new Set(rules.map((r) => r.courtId));
+    const ownBlocks = blocks.filter((b) => ownCourts.has(b.courtId));
+    const blocked = await findUnscheduledDates(this.ds.manager, clubId, ownBlocks, tz, now);
     return rules.map((r) =>
       recurringBookingView(
         r,
         bookings.filter((b) => b.recurringBookingId === r.id),
         conflicts.filter((c) => c.recurringBookingId === r.id),
         blocked.filter((o) => o.rule.id === r.id),
+        blocks,
         tz,
       ),
     );
