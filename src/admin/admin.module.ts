@@ -19,6 +19,8 @@ import { AdminAccountOfferService } from './admin-account-offer.service';
 import { AdminFunnelController } from './admin-funnel.controller';
 import { AdminFunnelService } from './admin-funnel.service';
 import { AdminOccupancyService } from './admin-occupancy.service';
+import { AdminPlayersController } from './admin-players.controller';
+import { AdminPlayersService } from './admin-players.service';
 import { AdminRevenueService } from './admin-revenue.service';
 import { AdminStatsController } from './admin-stats.controller';
 import { AdminWeeklyService } from './admin-weekly.service';
@@ -33,6 +35,7 @@ import { AdminTwoFactorService } from './admin-two-factor.service';
     AdminBillingController,
     AdminClubsController,
     AdminFunnelController,
+    AdminPlayersController,
     AdminStatsController,
   ],
   providers: [
@@ -44,6 +47,7 @@ import { AdminTwoFactorService } from './admin-two-factor.service';
     AdminDemandService,
     AdminFunnelService,
     AdminOccupancyService,
+    AdminPlayersService,
     AdminRevenueService,
     AdminTwoFactorService,
     AdminWeeklyService,
