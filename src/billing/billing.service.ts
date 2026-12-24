@@ -6,7 +6,9 @@ import { instantToLocalDate } from '@/availability/core/local-time';
 import { Club } from '@/clubs/club.entity';
 import { env } from '@/config/env';
 import { ApiError, notFound } from '@/common/api-error';
+import { previousMonth } from '@/stats/core/months';
 import { addLocalMonths, billingStatus, nextPeriod, type BillingStatus } from './core/billing';
+import { clubFee, type ClubFee, type FeeCourt } from './core/fee';
 import { ClubPayment, type PaymentMethod } from './club-payment.entity';
 
 export interface NewPayment {
@@ -29,26 +31,43 @@ export class BillingService {
     return { trialEndsOn: club.trialEndsOn, ...billingStatus(club.trialEndsOn, payments, today(club, now)) };
   }
 
-  /** Todos los clubes con su estado, los que vencen antes primero. */
+  /** Todos los clubes con su estado, su cuota y lo que ya pagaron, los que vencen antes primero. */
   async overview(now = new Date()) {
-    const [clubs, payments] = await Promise.all([
+    const [fees, clubs, payments] = await Promise.all([
+      this.fees(),
       this.ds.manager.find(Club, { order: { name: 'ASC' } }),
       this.ds.manager.find(ClubPayment, { where: { voidedAt: IsNull() } }),
     ]);
     return clubs
-      .map((c) => ({
-        id: c.id,
-        name: c.name,
-        slug: c.slug,
-        lifecycle: c.lifecycle,
-        trialEndsOn: c.trialEndsOn,
-        ...billingStatus(
-          c.trialEndsOn,
-          payments.filter((p) => p.clubId === c.id),
-          today(c, now),
-        ),
-      }))
+      .map((c) => {
+        const own = payments.filter((p) => p.clubId === c.id);
+        const t = today(c, now);
+        return {
+          id: c.id,
+          name: c.name,
+          slug: c.slug,
+          lifecycle: c.lifecycle,
+          trialEndsOn: c.trialEndsOn,
+          ...billingStatus(c.trialEndsOn, own, t),
+          fee: fees.get(c.id) ?? clubFee([]),
+          paid: paidSummary(own, t),
+        };
+      })
       .sort((a, b) => (a.dueOn ?? '9999').localeCompare(b.dueOn ?? '9999'));
+  }
+
+  /** La cuota de cada club con los precios que tiene cargados hoy. Un club sin canchas activas no está en el mapa. */
+  async fees(): Promise<Map<string, ClubFee>> {
+    const rows: (FeeCourt & { clubId: string })[] = await this.ds.query(
+      `SELECT c.club_id AS "clubId", c.name, c.sport_code AS "sportCode", max(r.price)::int AS "topPrice"
+       FROM courts c LEFT JOIN price_rules r ON r.court_id = c.id
+       WHERE c.active
+       GROUP BY c.id
+       ORDER BY c.sort_order, c.name, c.id`,
+    );
+    const byClub = new Map<string, FeeCourt[]>();
+    for (const { clubId, ...court } of rows) byClub.set(clubId, [...(byClub.get(clubId) ?? []), court]);
+    return new Map([...byClub].map(([clubId, courts]) => [clubId, clubFee(courts)]));
   }
 
   /** Estado y todos los pagos de un club, para la ficha del admin. */
@@ -161,3 +180,14 @@ export class BillingService {
 }
 
 const today = (club: Club, now: Date) => instantToLocalDate(now, club.timezone);
+
+/** Lo que nos pagó un club, por la fecha en que pagó (no por el mes que cubre). */
+function paidSummary(payments: ClubPayment[], today: string) {
+  const month = today.slice(0, 7);
+  const sum = (of: ClubPayment[]) => of.reduce((acc, p) => acc + p.amount, 0);
+  return {
+    thisMonth: sum(payments.filter((p) => p.paidOn.startsWith(month))),
+    lastMonth: sum(payments.filter((p) => p.paidOn.startsWith(previousMonth(month)))),
+    total: sum(payments),
+  };
+}

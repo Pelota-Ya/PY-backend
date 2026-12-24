@@ -14,6 +14,7 @@ import { Booking, type BookingSource, type BookingStatus } from '@/bookings/book
 import { Club } from '@/clubs/club.entity';
 import { ApiExceptionFilter } from '@/common/api-exception.filter';
 import { Court } from '@/courts/court.entity';
+import { PriceRule } from '@/courts/price-rule.entity';
 import { Customer } from '@/customers/customer.entity';
 import { RecurringBooking } from '@/recurring-bookings/recurring-booking.entity';
 import { lastMonths, type MonthRevenue } from '@/stats/core/months';
@@ -87,7 +88,12 @@ describe('Plata que pasa por Pelota Ya', () => {
     club = await clubs.save({ ...base, name: 'Club Plata', slug: SLUGS[0], lifecycle: 'active' });
     lead = await clubs.save({ ...base, name: 'Club Contacto', slug: SLUGS[1], lifecycle: 'lead' });
     for (const c of [club, lead]) {
-      await ds.getRepository(Court).save({ clubId: c.id, name: 'C1', sportCode: 'futbol5', slotMinutes: 60 });
+      const { id: courtId } = await ds
+        .getRepository(Court)
+        .save({ clubId: c.id, name: 'C1', sportCode: 'futbol5', slotMinutes: 60 });
+      await ds
+        .getRepository(PriceRule)
+        .save({ courtId, dayOfWeek: 1, startMinute: 18 * 60, endMinute: 23 * 60, price: 30000 });
       await ds.getRepository(Customer).save({ clubId: c.id, name: 'Lucas Ferreyra', phoneE164: '+5491155550004' });
     }
     const passwordHash = await bcrypt.hash(PASSWORD, 4);
@@ -144,8 +150,8 @@ describe('Plata que pasa por Pelota Ya', () => {
     expect(item.months).toHaveLength(6);
     expect(item.months[4]).toEqual({ month: months[4], income: 75000, webIncome: 30000, bookings: 4, unpriced: 1 });
     expect(item.months.filter((m, i) => i !== 4).every((m) => m.income === 0 && m.bookings === 0)).toBe(true);
-    // El precio del plan sale de la configuración: sin él, no hay proporción.
-    expect(item.planShare).toBe(r.body.planPrice ? r.body.planPrice / 75000 : null);
+    // La cuota de una sola cancha es su turno más caro: 30.000 sobre 75.000.
+    expect(item.planShare).toBe(0.4);
   });
 
   it('solo pilotos y activos, y el total suma los clubes', async () => {
