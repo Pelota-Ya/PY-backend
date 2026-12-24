@@ -11,7 +11,7 @@ import { findDateClashes } from './recurring-clash-finder';
 import { RecurringBookingsService } from './recurring-bookings.service';
 import { RecurringConflict } from './recurring-conflict.entity';
 import { clashError, courtInactive } from './recurring-errors';
-import { lockOccurrence, occurrenceTransaction } from './recurring-occurrence';
+import { lockOccurrence, occurrenceTransaction, unskipSlot } from './recurring-occurrence';
 
 /**
  * Fechas sueltas de un turno fijo: saltear una ("este martes no vienen") y deshacerlo. Las dos toman el lock de la
@@ -74,12 +74,11 @@ export class RecurringDatesService {
   }
 
   private async reactivate(em: EntityManager, club: Club, id: string, date: string, now: Date) {
-    const { rule, occ, row } = await lockOccurrence(em, club, id, date, now);
+    const { rule, row } = await lockOccurrence(em, club, id, date, now);
     if (!row || row.status !== 'cancelled' || row.source !== 'recurring' || row.cancelledBy !== 'club')
       throw new ApiError(HttpStatus.CONFLICT, 'NOT_SKIPPED', 'Esa fecha no está salteada.');
-    const slot = row.occurrenceMoved
-      ? { courtId: row.courtId, startsAt: row.startsAt, endsAt: row.endsAt }
-      : { courtId: rule.courtId, startsAt: occ!.startsAt, endsAt: occ!.endsAt };
+    // lockOccurrence ya validó que la fecha le toca o que está movida: siempre hay horario.
+    const slot = unskipSlot(rule, row, club.timezone)!;
 
     // Lock de la cancha, como el alta: dos cambios a la vez en la cancha no pasan los dos el chequeo de choques.
     const court = await em.findOne(Court, {
