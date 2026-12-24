@@ -3,7 +3,7 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { addLocalDays, instantToLocalDate, localToInstant } from '@/availability/core/local-time';
 import type { Club } from '@/clubs/club.entity';
-import { env } from '@/config/env';
+import { BillingService } from '@/billing/billing.service';
 import { fillMonths, lastMonths, type MonthRevenue, planShare } from '@/stats/core/months';
 import { TEAM_TIMEZONE } from '@/stats/core/weeks';
 
@@ -17,7 +17,10 @@ type Row = MonthRevenue & { clubId: string };
  */
 @Injectable()
 export class AdminRevenueService {
-  constructor(@InjectDataSource() private readonly ds: DataSource) {}
+  constructor(
+    @InjectDataSource() private readonly ds: DataSource,
+    private readonly billing: BillingService,
+  ) {}
 
   async list(now = new Date()) {
     const months = lastMonths(instantToLocalDate(now, TEAM_TIMEZONE));
@@ -42,13 +45,13 @@ export class AdminRevenueService {
        GROUP BY 1, 2`,
       [since, now, months],
     );
-    const planPrice = env().BILLING_PRICE ?? null;
+    const fees = await this.billing.fees();
     const items = clubs.map((club) => {
       const own = fillMonths(
         rows.filter((r) => r.clubId === club.id).map(({ clubId: _, ...r }) => r),
         months,
       );
-      return { ...club, months: own, planShare: planShare(own, planPrice) };
+      return { ...club, months: own, planShare: planShare(own, fees.get(club.id)?.monthly ?? null) };
     });
     const total = months.map((month, i) => {
       const of = items.map((c) => c.months[i]);
@@ -65,6 +68,6 @@ export class AdminRevenueService {
     items.sort(
       (a, b) => (b.months.at(-2)?.income ?? 0) - (a.months.at(-2)?.income ?? 0) || a.name.localeCompare(b.name),
     );
-    return { months, planPrice, total, clubs: items };
+    return { months, total, clubs: items };
   }
 }
