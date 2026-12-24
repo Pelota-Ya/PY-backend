@@ -35,8 +35,8 @@ export function fillMonths(rows: MonthRevenue[], months: string[]): MonthRevenue
 }
 
 /**
- * Cuánto es el plan de Pelota Ya sobre lo que cobró el club el último mes completo (el actual está en curso y
- * siempre parecería caro). null sin precio de plan o si ese mes no cobró nada.
+ * Cuánto es la cuota de Pelota Ya (con los precios de hoy) sobre lo que cobró el club el último mes completo (el actual está en curso y
+ * siempre parecería caro). null sin cuota (no tiene canchas con precio) o si ese mes no cobró nada.
  */
 export function planShare(months: MonthRevenue[], planPrice: number | null): number | null {
   const lastFull = months.at(-2);

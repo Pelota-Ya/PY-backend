@@ -12,6 +12,8 @@ import { AppModule } from '@/app.module';
 import { instantToLocalDate } from '@/availability/core/local-time';
 import { Club } from '@/clubs/club.entity';
 import { ApiExceptionFilter } from '@/common/api-exception.filter';
+import { Court } from '@/courts/court.entity';
+import { PriceRule } from '@/courts/price-rule.entity';
 import { User } from '@/users/user.entity';
 import { adminLogin } from './admin-login';
 
@@ -116,6 +118,34 @@ describe('Admin: cobro a los clubes', () => {
     expect(still.body.payments[0]).toMatchObject({ voidedAt: null });
   });
 
+  it('la lista trae la cuota con los precios de hoy: canchas activas, su turno más caro y lo pagado', async () => {
+    const row = async () => (await as('sales').get('/admin/billing')).body.find((c: { id: string }) => c.id === clubId);
+    expect(await row()).toMatchObject({
+      fee: { monthly: 0, activeCourts: 0, courts: [] },
+      paid: { thisMonth: 0, lastMonth: 0, total: 0 },
+    });
+
+    const court = async (name: string, prices: number[], active = true) => {
+      const { id: courtId } = await ds
+        .getRepository(Court)
+        .save({ clubId, name, sportCode: 'padel', slotMinutes: 90, active });
+      const hours = (i: number) => ({ startMinute: (8 + i * 4) * 60, endMinute: (12 + i * 4) * 60 });
+      await ds.getRepository(PriceRule).save(prices.map((price, i) => ({ courtId, dayOfWeek: 1, price, ...hours(i) })));
+    };
+    await court('Techada', [18000, 24000]);
+    await court('Central', [40000]);
+    await court('Sin horarios', []);
+    await court('Cerrada', [90000], false);
+
+    // 40.000 + 60% de 24.000 = 54.400 → 54.000.
+    const { fee } = await row();
+    expect(fee).toMatchObject({ monthly: 54000, semester: 291000, annual: 540000, activeCourts: 3 });
+    expect(fee.courts).toEqual([
+      { name: 'Central', sportCode: 'padel', topPrice: 40000, percent: 100, amount: 40000 },
+      { name: 'Techada', sportCode: 'padel', topPrice: 24000, percent: 60, amount: 14400 },
+    ]);
+  });
+
   it('ventas pone la prueba, carga un pago y un superadmin lo anula; todo queda auditado', async () => {
     const trialEndsOn = today();
     const trial = await as('sales').patch(`/admin/clubs/${clubId}/trial`, { trialEndsOn, reason: 'Fin del piloto' });
@@ -140,6 +170,7 @@ describe('Admin: cobro a los clubes', () => {
     expect(list.body.find((c: { id: string }) => c.id === clubId)).toMatchObject({
       dueOn: paid.body.dueOn,
       name: 'Club Test Cobro',
+      paid: { thisMonth: 25000, lastMonth: 0, total: 25000 },
     });
 
     const voidPath = `/admin/clubs/${clubId}/payments/${payment.id}/void`;
@@ -148,6 +179,8 @@ describe('Admin: cobro a los clubes', () => {
     expect(voided.status).toBe(200);
     expect(voided.body).toMatchObject({ state: 'trial', dueOn: trialEndsOn });
     expect(voided.body.payments[0]).toMatchObject({ voidReason: 'Cargado dos veces' });
+    const after = (await as('sales').get('/admin/billing')).body.find((c: { id: string }) => c.id === clubId);
+    expect(after.paid).toEqual({ thisMonth: 0, lastMonth: 0, total: 0 });
 
     const log = await ds.getRepository(AdminAudit).findBy({ clubId });
     expect(log.map((l) => l.action).sort()).toEqual(['payment_registered', 'payment_voided', 'trial_set']);
