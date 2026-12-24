@@ -23,10 +23,20 @@ import { User } from '@/users/user.entity';
 
 const TZ = 'America/Argentina/Buenos_Aires';
 const PASSWORD = 'una-clave-de-prueba';
-const SLUGS = ['test-agenda-rango', 'test-agenda-rango-otro'];
+const SLUGS = ['test-agenda-rango', 'test-agenda-rango-otro', 'test-agenda-rango-fijo'];
 const EMAIL = 'staff@test-agenda-rango.test';
 const at = (date: string, hhmm: string) =>
   localToInstant(date, Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3)), TZ);
+
+/** Todos los días 18:00–01:00 (cruza la medianoche); con turnos de 60, 7 por jornada. */
+const everyNight = (courtId: string) =>
+  [0, 1, 2, 3, 4, 5, 6].map((dayOfWeek) => ({
+    courtId,
+    dayOfWeek,
+    startMinute: 18 * 60,
+    endMinute: 60,
+    price: 30000,
+  }));
 
 describe('Panel: agenda por semana y por mes', () => {
   let app: INestApplication;
@@ -60,17 +70,8 @@ describe('Panel: agenda por semana y por mes', () => {
     const clubs = ds.getRepository(Club);
     club = await clubs.save({ name: 'Club Rango', slug: SLUGS[0], address: '-', city: '-', lifecycle: 'pilot' });
     other = await clubs.save({ name: 'Otro', slug: SLUGS[1], address: '-', city: '-', lifecycle: 'pilot' });
-    // Todos los días 18:00–01:00 (cruza la medianoche), turnos de 60: 7 por jornada.
     court = await ds.getRepository(Court).save({ clubId: club.id, name: 'C1', sportCode: 'futbol5', slotMinutes: 60 });
-    await ds.getRepository(PriceRule).save(
-      [0, 1, 2, 3, 4, 5, 6].map((d) => ({
-        courtId: court.id,
-        dayOfWeek: d,
-        startMinute: 18 * 60,
-        endMinute: 60,
-        price: 30000,
-      })),
-    );
+    await ds.getRepository(PriceRule).save(everyNight(court.id));
 
     const customer = await ds
       .getRepository(Customer)
@@ -169,10 +170,20 @@ describe('Panel: agenda por semana y por mes', () => {
           source: 'manual',
           status: 'confirmed',
         } as Partial<Booking>);
-      const juan = await ds.getRepository(Customer).findOneByOrFail({ clubId: club.id });
+      // Club propio: las fechas de esta prueba son fijas y las de `club` dependen de hoy, así que un día se pisaban.
+      const fixed = await ds
+        .getRepository(Club)
+        .save({ name: 'Fechas fijas', slug: SLUGS[2], address: '-', city: '-', lifecycle: 'pilot' });
+      const fixedCourt = await ds
+        .getRepository(Court)
+        .save({ clubId: fixed.id, name: 'C1', sportCode: 'futbol5', slotMinutes: 60 });
+      await ds.getRepository(PriceRule).save(everyNight(fixedCourt.id));
+      const juan = await ds
+        .getRepository(Customer)
+        .save({ clubId: fixed.id, name: 'Juan', phoneE164: '+5491155550001' });
       // 00:00 del 1/1: jornada del 31/12. 00:00 del 1/2: jornada del 31/1.
-      await save(club.id, court.id, juan.id, at('2027-01-01', '00:00'));
-      await save(club.id, court.id, juan.id, at('2027-02-01', '00:00'));
+      await save(fixed.id, fixedCourt.id, juan.id, at('2027-01-01', '00:00'));
+      await save(fixed.id, fixedCourt.id, juan.id, at('2027-02-01', '00:00'));
       // Otro club, misma fecha: no se mezcla.
       const otherCourt = await ds
         .getRepository(Court)
@@ -180,7 +191,7 @@ describe('Panel: agenda por semana y por mes', () => {
       const ana = await ds.getRepository(Customer).save({ clubId: other.id, name: 'Ana', phoneE164: '+5491155550002' });
       await save(other.id, otherCourt.id, ana.id, at('2027-01-15', '20:00'));
 
-      const days = await svc.month(club, '2027-01', new Date('2026-12-15T12:00:00-03:00'));
+      const days = await svc.month(fixed, '2027-01', new Date('2026-12-15T12:00:00-03:00'));
       const on = (date: string) => days.find((x) => x.date === date);
       expect(days).toHaveLength(31);
       expect(on('2027-01-01')).toEqual({ date: '2027-01-01', bookings: 0, free: 7, open: true });
