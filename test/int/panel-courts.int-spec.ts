@@ -280,6 +280,7 @@ describe('Panel: canchas y precios', () => {
           dayOfWeek: 2,
           startMinute: h(21),
           durationMinutes: 60,
+          weeksOfMonth: [1, 3],
           startsOn: '2030-01-01',
         })
       ).id;
@@ -305,11 +306,114 @@ describe('Panel: canchas y precios', () => {
         courtName: 'Cancha Vieja',
         pastBookings: 3,
         upcomingBlocks: 1,
-        upcoming: [{ id: upcomingId, customerName: 'Ana Borrada', customerPhone: '+5491164000003' }],
+        upcoming: [
+          { id: upcomingId, customerName: 'Ana Borrada', customerPhone: '+5491164000003', recurringBookingId: null },
+        ],
         recurring: [
-          { dayOfWeek: 2, startMinute: h(21), customerName: 'Los del martes', customerPhone: '+5491164000004' },
+          {
+            id: ruleId,
+            dayOfWeek: 2,
+            startMinute: h(21),
+            weeksOfMonth: [1, 3],
+            endsOn: null,
+            // 1/1/2030 es el 1º martes. La del 15/1 (3º) se había pasado a otra cancha: sigue en pie.
+            nextDate: '2030-01-01',
+            kept: [{ startsAt: localToInstant('2030-01-15', h(10), TZ).toISOString(), courtName: 'Cancha 1' }],
+            continues: null,
+            customerName: 'Los del martes',
+            customerPhone: '+5491164000004',
+          },
         ],
       });
+    });
+
+    it('cada fecha dice de qué turno fijo es, también si la movieron o si el turno fijo es de otra cancha', async () => {
+      const bookings = ds.getRepository(Booking);
+      const otherRule = await ds.getRepository(RecurringBooking).save({
+        clubId: club.id,
+        courtId,
+        customerId: knownId,
+        dayOfWeek: 4,
+        startMinute: h(21),
+        durationMinutes: 60,
+        startsOn: '2030-01-01',
+      });
+      const date = (recurringBookingId: string, occurrenceDate: string, day: string) =>
+        bookings.save({
+          clubId: club.id,
+          courtId: doomed.id,
+          customerId: knownId,
+          recurringBookingId,
+          occurrenceDate,
+          occurrenceMoved: true,
+          startsAt: localToInstant(day, h(10), TZ),
+          endsAt: localToInstant(day, h(11), TZ),
+          source: 'recurring',
+        });
+      const own = await date(ruleId, '2030-02-05', '2030-02-06');
+      const foreign = await date(otherRule.id, '2030-02-07', '2030-02-08');
+      try {
+        const r = await as('owner').get(`${courts()}/${doomed.id}/deletion`);
+        const upcoming = r.body.upcoming as { id: string; recurringBookingId: string | null }[];
+        expect(upcoming.map((u) => [u.id, u.recurringBookingId])).toEqual([
+          [upcomingId, null],
+          [own.id, ruleId],
+          [foreign.id, otherRule.id],
+        ]);
+        // El de la otra cancha sigue: no está entre los que se terminan.
+        expect((r.body.recurring as { id: string }[]).map((x) => x.id)).toEqual([ruleId]);
+      } finally {
+        await bookings.delete([own.id, foreign.id]);
+        await ds.getRepository(RecurringBooking).delete({ id: otherRule.id });
+      }
+    });
+
+    it('la próxima fecha de un turno fijo saltea las que ya tienen fila: salteada, agendada o en otra cancha', async () => {
+      const skipped = await ds.getRepository(Booking).save({
+        clubId: club.id,
+        courtId: doomed.id,
+        customerId: knownId,
+        recurringBookingId: ruleId,
+        occurrenceDate: '2030-01-01',
+        startsAt: localToInstant('2030-01-01', h(21), TZ),
+        endsAt: localToInstant('2030-01-01', h(22), TZ),
+        source: 'recurring',
+        status: 'cancelled',
+      });
+      const next = async () => {
+        const r = await as('owner').get(`${courts()}/${doomed.id}/deletion`);
+        return (r.body.recurring as { nextDate: string | null }[]).map((x) => x.nextDate);
+      };
+      const rules = ds.getRepository(RecurringBooking);
+      try {
+        // 1/1 salteada y 15/1 en otra cancha: la que sigue es el 1º martes de febrero.
+        expect(await next()).toEqual(['2030-02-05']);
+        await rules.update({ id: ruleId }, { endsOn: '2030-01-31' });
+        expect(await next()).toEqual([null]);
+      } finally {
+        await rules.update({ id: ruleId }, { endsOn: null });
+        await ds.getRepository(Booking).delete({ id: skipped.id });
+      }
+    });
+
+    it('dice si el turno fijo sigue en otra cancha porque lo habían pasado desde una fecha', async () => {
+      const rules = ds.getRepository(RecurringBooking);
+      const { id: _, ...old } = await rules.findOneByOrFail({ id: ruleId });
+      await rules.update({ id: ruleId }, { endsOn: '2030-03-04' });
+      const next = await rules.save({ ...old, courtId, startsOn: '2030-03-05' });
+      const continues = async () => {
+        const r = await as('owner').get(`${courts()}/${doomed.id}/deletion`);
+        return (r.body.recurring as { continues: unknown }[]).map((x) => x.continues);
+      };
+      try {
+        expect(await continues()).toEqual([{ courtName: 'Cancha 1', from: '2030-03-05' }]);
+        // Otro turno fijo del mismo jugador que no arranca justo después no es la continuación.
+        await rules.update({ id: next.id }, { startsOn: '2030-03-12' });
+        expect(await continues()).toEqual([null]);
+      } finally {
+        await rules.delete({ id: next.id });
+        await rules.update({ id: ruleId }, { endsOn: null });
+      }
     });
 
     it('el encargado no puede ni ver el resumen ni borrar', async () => {

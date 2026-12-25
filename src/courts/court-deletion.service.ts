@@ -11,10 +11,11 @@ import {
   Not,
 } from 'typeorm';
 import { type Actor, audit } from '@/admin/admin-audit.entity';
-import { instantToLocalDate } from '@/availability/core/local-time';
+import { addLocalDays, instantToLocalDate } from '@/availability/core/local-time';
 import { ACTIVE_STATUSES, Booking } from '@/bookings/booking.entity';
 import { Club } from '@/clubs/club.entity';
 import { notFound } from '@/common/api-error';
+import { occurrencesBetween } from '@/recurring-bookings/occurrences';
 import { RecurringBooking } from '@/recurring-bookings/recurring-booking.entity';
 import { Court } from './court.entity';
 
@@ -30,6 +31,8 @@ export interface CourtDeletion {
     endsAt: string;
     customerName: string | null;
     customerPhone: string | null;
+    /** Turno fijo del que es esta fecha (aunque la hayan movido). Si no está en `recurring`, ese turno fijo sigue. */
+    recurringBookingId: string | null;
   }[];
   /** Bloqueos por venir (lluvia, torneo…) que se borran. */
   upcomingBlocks: number;
@@ -38,11 +41,26 @@ export interface CourtDeletion {
     id: string;
     dayOfWeek: number;
     startMinute: number;
+    /** Qué vez de ese día en el mes le toca (1 a 5). */
+    weeksOfMonth: number[];
+    endsOn: string | null;
+    /**
+     * Primera fecha por venir que le toca y nadie agendó, movió ni salteó (YYYY-MM-DD). null: no le queda ninguna
+     * además de las de `upcoming`.
+     */
+    nextDate: string | null;
+    /** Fechas que se habían pasado a otra cancha: siguen en pie. */
+    kept: { startsAt: string; courtName: string }[];
+    /** Se había pasado a otra cancha desde esa fecha (YYYY-MM-DD): ahí el turno fijo sigue. */
+    continues: { courtName: string; from: string } | null;
     label: string | null;
     customerName: string;
     customerPhone: string;
   }[];
 }
+
+/** Hasta dónde se busca la próxima fecha de un turno fijo: un "5º martes" puede estar a varios meses. */
+const NEXT_DATE_DAYS = 372;
 
 /**
  * Borrado REAL de una cancha (decidido con el club el 2026-12-08): se van sus horarios, todos sus turnos (jugados y
@@ -137,6 +155,34 @@ export class CourtDeletionService {
         order: { dayOfWeek: 'ASC', startMinute: 'ASC' },
       }),
     ]);
+    // Las fechas de esos turnos fijos que ya tienen fila, en cualquier cancha y estado (agendadas, movidas, salteadas).
+    const ruleIds = recurring.map((r) => r.id);
+    const dates = await em.find(Booking, {
+      where: [
+        { recurringBookingId: In(ruleIds), occurrenceDate: MoreThanOrEqual(today) },
+        { recurringBookingId: In(ruleIds), startsAt: MoreThan(now) },
+      ],
+      relations: { court: true },
+      order: { startsAt: 'ASC' },
+    });
+    const nextDate = (r: RecurringBooking) => {
+      const taken = new Set(dates.filter((b) => b.recurringBookingId === r.id).map((b) => b.occurrenceDate));
+      const from = r.startsOn > today ? r.startsOn : today;
+      const free = occurrencesBetween(r, from, NEXT_DATE_DAYS, timezone).find(
+        (o) => o.startsAt > now && !taken.has(o.date),
+      );
+      return free?.date ?? null;
+    };
+    // Al pasar un turno fijo a otra cancha desde una fecha, el editor cierra esta regla el día anterior y crea otra.
+    const others = await em.find(RecurringBooking, {
+      where: { clubId, courtId: Not(courtId), active: true, customerId: In(recurring.map((r) => r.customerId)) },
+      relations: { court: true },
+    });
+    const continues = ({ endsOn, customerId }: RecurringBooking) => {
+      const next = endsOn && others.find((o) => o.customerId === customerId && o.startsOn === addLocalDays(endsOn, 1));
+      return next ? { courtName: next.court.name, from: next.startsOn } : null;
+    };
+    const isKept = (b: Booking) => b.courtId !== courtId && b.startsAt > now && ACTIVE_STATUSES.includes(b.status);
     return {
       courtName: court.name,
       pastBookings,
@@ -146,12 +192,20 @@ export class CourtDeletionService {
         endsAt: b.endsAt.toISOString(),
         customerName: b.customer?.name ?? null,
         customerPhone: b.customer?.phoneE164 ?? null,
+        recurringBookingId: b.recurringBookingId,
       })),
       upcomingBlocks,
       recurring: recurring.map((r) => ({
         id: r.id,
         dayOfWeek: r.dayOfWeek,
         startMinute: r.startMinute,
+        weeksOfMonth: r.weeksOfMonth,
+        endsOn: r.endsOn,
+        nextDate: nextDate(r),
+        kept: dates
+          .filter((b) => b.recurringBookingId === r.id && isKept(b))
+          .map((b) => ({ startsAt: b.startsAt.toISOString(), courtName: b.court.name })),
+        continues: continues(r),
         label: r.label,
         customerName: r.customer.name,
         customerPhone: r.customer.phoneE164,
