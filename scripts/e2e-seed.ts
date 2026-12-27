@@ -80,6 +80,7 @@ async function main() {
         slug: E2E_SLUG,
         address: 'Calle de Prueba 123',
         city: 'Pueblo E2E',
+        province: 'B',
         phone: '+5491100000000',
         timezone: 'America/Argentina/Buenos_Aires',
         lifecycle: 'pilot',

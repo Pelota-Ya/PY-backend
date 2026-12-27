@@ -17,6 +17,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import type { ClubLifecycle } from '@/clubs/club.entity';
+import { PROVINCE_CODES, type ProvinceCode } from '@/clubs/provinces';
 import { Trim, TrimToUndefined } from '@/common/transforms';
 import { CourtDto } from '@/courts/court.dto';
 import { PERSON_NAME, PERSON_NAME_MESSAGE } from '../common/person-name';
@@ -60,6 +61,11 @@ export class ClubDataDto {
   @MinLength(2, { message: 'Ingresá la localidad.' })
   @MaxLength(80, { message: 'La localidad puede tener hasta 80 letras.' })
   city!: string;
+
+  /** Opcional para no romper un admin sin actualizar: si no viene, se conserva la que tenía. */
+  @IsOptional()
+  @IsIn(PROVINCE_CODES, { message: 'Elegí una provincia de la lista.' })
+  province?: ProvinceCode;
 
   @TrimToUndefined()
   @IsOptional()

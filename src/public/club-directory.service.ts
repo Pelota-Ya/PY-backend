@@ -4,6 +4,7 @@ import { In, Repository } from 'typeorm';
 import { AvailabilityService } from '@/availability/availability.service';
 import { addLocalDays } from '@/availability/core/local-time';
 import { Club } from '@/clubs/club.entity';
+import { PROVINCES, type ProvinceCode } from '@/clubs/provinces';
 import { Court } from '@/courts/court.entity';
 
 /** Horarios libres que muestra cada tarjeta de la landing. */
@@ -19,6 +20,8 @@ export interface DirectoryClub {
   slug: string;
   address: string;
   city: string;
+  /** Null si el equipo todavía no la cargó. */
+  province: { code: ProvinceCode; name: (typeof PROVINCES)[ProvinceCode] } | null;
   timezone: string;
   sports: { code: string; name: string }[];
   /** Hoy en la zona del club (YYYY-MM-DD). */
@@ -69,6 +72,7 @@ export class ClubDirectoryService {
           slug: club.slug,
           address: club.address,
           city: club.city,
+          province: club.province && { code: club.province, name: PROVINCES[club.province] },
           timezone: club.timezone,
           sports,
           today,

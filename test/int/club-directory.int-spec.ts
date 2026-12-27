@@ -103,10 +103,17 @@ describe('Directorio de clubes de la landing (Postgres)', () => {
     expect(c.slots.map((s) => s.startsAt)).toEqual([at('2026-12-09', '18:00').toISOString()]);
   });
 
+  it('manda la provincia con su nombre, o null si no está cargada', async () => {
+    await ds.getRepository(Club).update({ slug: 'test-int-dir-piloto' }, { province: 'X' });
+    const bySlug = new Map((await mine()).map((c) => [c.slug, c.province]));
+    expect(bySlug.get('test-int-dir-piloto')).toEqual({ code: 'X', name: 'Córdoba' });
+    expect(bySlug.get('test-int-dir-completo')).toBeNull();
+  });
+
   it('no expone datos internos del club', async () => {
     const c = (await mine())[0] as unknown as Record<string, unknown>;
     expect(Object.keys(c).sort()).toEqual(
-      ['address', 'city', 'name', 'slotsDate', 'slots', 'slug', 'sports', 'timezone', 'today'].sort(),
+      ['address', 'city', 'name', 'province', 'slotsDate', 'slots', 'slug', 'sports', 'timezone', 'today'].sort(),
     );
   });
 });
