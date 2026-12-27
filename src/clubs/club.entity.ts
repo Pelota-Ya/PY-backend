@@ -1,5 +1,6 @@
 import { Column, Entity } from 'typeorm';
 import { BaseEntity } from '@/common/base.entity';
+import type { ProvinceCode } from './provinces';
 
 export type ClubLifecycle = 'lead' | 'onboarding' | 'pilot' | 'active' | 'suspended' | 'churned';
 
@@ -17,6 +18,10 @@ export class Club extends BaseEntity {
 
   @Column()
   city!: string;
+
+  /** Null: club anterior a este dato, todavía sin cargar. */
+  @Column({ type: 'varchar', nullable: true })
+  province!: ProvinceCode | null;
 
   /** Teléfono / WhatsApp del club, para que el jugador pueda escribir. */
   @Column({ type: 'varchar', nullable: true })

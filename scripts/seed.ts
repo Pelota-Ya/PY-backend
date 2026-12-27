@@ -43,6 +43,7 @@ async function main() {
         slug: 'los-aromos',
         address: 'Av. San Martín 1450',
         city: 'Tu pueblo',
+        province: 'B',
         phone: '+5491100000000',
         timezone: TZ,
         lifecycle: 'pilot',

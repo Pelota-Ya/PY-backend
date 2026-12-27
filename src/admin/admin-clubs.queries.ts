@@ -100,6 +100,7 @@ export class AdminClubsQueries {
     return {
       ...toSummary(row),
       address: club.address,
+      province: club.province,
       phone: club.phone,
       timezone: club.timezone,
       cancellationHours: club.cancellationHours,

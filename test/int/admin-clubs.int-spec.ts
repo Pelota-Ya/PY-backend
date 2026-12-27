@@ -247,6 +247,17 @@ describe('Admin: clubes', () => {
       });
     });
 
+    it('guarda la provincia, la conserva si no viene y rechaza una que no existe', async () => {
+      const put = (body: object) =>
+        http()
+          .put(`/admin/clubs/${clubId}`)
+          .set('Cookie', cookies.boss)
+          .send({ ...club, reason: 'Corrección de datos', ...body });
+      expect((await put({ province: 'X' })).body.province).toBe('X');
+      expect((await put({})).body.province).toBe('X');
+      expect((await put({ province: 'I' })).status).toBe(400);
+    });
+
     it('no se desactiva una cancha con turnos por jugar', async () => {
       const courtId = (await http().get(`/admin/clubs/${clubId}`).set('Cookie', cookies.boss)).body.courts[0].id;
       const customer = await ds.getRepository(Customer).save({ clubId, name: 'Ana', phoneE164: '+5491160007778' });

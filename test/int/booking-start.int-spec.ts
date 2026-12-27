@@ -200,7 +200,7 @@ describe('Empezó: hora real de inicio (Postgres)', () => {
     const { b, at } = await booking();
     await outcomes.start(club, b.id, undefined, at('21:05'));
     await outcomes.end(club, b.id, at('22:10'));
-    expect((await outcomes.unend(club, b.id)).endedAt).toBeNull();
+    expect((await outcomes.unend(club, b.id, at('22:12'))).endedAt).toBeNull();
     await outcomes.end(club, b.id, at('22:10'));
     const back = await outcomes.unstart(club, b.id);
     expect({ startedAt: back.startedAt, endedAt: back.endedAt }).toEqual({ startedAt: null, endedAt: null });

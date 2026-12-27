@@ -121,10 +121,7 @@ export class AdminClubsService {
       throw bad('OWNER_PASSWORD', `La contraseña del dueño necesita al menos ${MIN_PASSWORD} caracteres.`);
     }
     if (exists && password) {
-      throw bad(
-        'OWNER_EXISTS',
-        'Ese email ya tiene usuario. Borrá esta contraseña para sumarlo al club.',
-      );
+      throw bad('OWNER_EXISTS', 'Ese email ya tiene usuario. Borrá esta contraseña para sumarlo al club.');
     }
     return {
       isNew: !exists,
@@ -212,6 +209,7 @@ const clubFields = (d: ClubDataDto) => ({
   slug: d.slug,
   address: d.address,
   city: d.city,
+  ...(d.province && { province: d.province }),
   phone: d.phone
     ? normalizeOrFail(d.phone, 'CLUB_PHONE', 'Revisá el WhatsApp del club: tiene que ser un número argentino.')
     : null,
