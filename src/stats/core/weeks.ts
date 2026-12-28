@@ -25,6 +25,7 @@ export function fillWeeks<T extends { week: string }>(
   const first = firstWeekOf(today, count);
   return Array.from({ length: count }, (_, i) => {
     const week = addLocalDays(first, i * 7);
+    // plural-ok: es un spread, no un texto
     return rows.find((r) => r.week === week) ?? ({ ...empty, week } as T);
   });
 }
