@@ -5,8 +5,10 @@
 import 'dotenv/config';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { getRepositoryToken } from '@nestjs/typeorm';
 import { Like, DataSource } from 'typeorm';
 import { AppModule } from '@/app.module';
+import { AvailabilityService } from '@/availability/availability.service';
 import { localToInstant } from '@/availability/core/local-time';
 import { Booking } from '@/bookings/booking.entity';
 import { Club, type ClubLifecycle } from '@/clubs/club.entity';
@@ -53,7 +55,6 @@ describe('Directorio de clubes de la landing (Postgres)', () => {
     app = mod.createNestApplication();
     await app.init();
     ds = app.get(DataSource);
-    svc = app.get(ClubDirectoryService);
     await cleanup();
 
     await makeClub('test-int-dir-piloto', 'pilot');
@@ -72,6 +73,15 @@ describe('Directorio de clubes de la landing (Postgres)', () => {
     await makeClub('test-int-dir-configurando', 'onboarding');
     await makeClub('test-int-dir-suspendido', 'suspended');
     await makeClub('test-int-dir-sin-canchas', 'pilot', false);
+  });
+
+  // Un servicio nuevo por test: la caché en memoria no pasa de uno a otro.
+  beforeEach(() => {
+    svc = new ClubDirectoryService(
+      app.get(AvailabilityService),
+      app.get(getRepositoryToken(Club)),
+      app.get(getRepositoryToken(Court)),
+    );
   });
 
   afterAll(async () => {

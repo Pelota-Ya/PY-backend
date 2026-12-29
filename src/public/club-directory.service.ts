@@ -10,6 +10,9 @@ import { Court } from '@/courts/court.entity';
 /** Horarios libres que muestra cada tarjeta de la landing. */
 export const DIRECTORY_SLOTS = 4;
 
+/** Cuánto se reusa el directorio ya calculado. Al entrar al club se consulta la disponibilidad real. */
+export const DIRECTORY_TTL_MS = 45_000;
+
 export interface DirectorySlot {
   startsAt: string;
   sportCode: string;
@@ -38,6 +41,9 @@ export interface DirectoryClub {
  */
 @Injectable()
 export class ClubDirectoryService {
+  /** Se guarda la promesa, no el resultado: las visitas que llegan juntas comparten el mismo cálculo. */
+  private cached?: { at: number; clubs: Promise<DirectoryClub[]> };
+
   constructor(
     private readonly availability: AvailabilityService,
     @InjectRepository(Club) private readonly clubs: Repository<Club>,
@@ -45,6 +51,18 @@ export class ClubDirectoryService {
   ) {}
 
   async list(now = new Date(), random: () => number = Math.random): Promise<DirectoryClub[]> {
+    if (!this.cached || now.getTime() - this.cached.at >= DIRECTORY_TTL_MS) {
+      const entry = { at: now.getTime(), clubs: this.compute(now) };
+      this.cached = entry;
+      entry.clubs.catch(() => {
+        if (this.cached === entry) this.cached = undefined;
+      });
+    }
+    return shuffle(await this.cached.clubs, random);
+  }
+
+  /** El directorio sin mezclar: el orden se sortea en cada respuesta. */
+  private async compute(now: Date): Promise<DirectoryClub[]> {
     const clubs = await this.clubs.find({ where: { lifecycle: In(['pilot', 'active']) } });
     if (clubs.length === 0) return [];
     const courts = await this.courts.find({
@@ -52,7 +70,7 @@ export class ClubDirectoryService {
       relations: { sport: true },
       order: { sortOrder: 'ASC', name: 'ASC' },
     });
-    // shortcut: dos lecturas de disponibilidad por club; con más de ~50 clubes conviene cachear o paginar.
+    // shortcut: dos lecturas de disponibilidad por club; con más de ~50 clubes conviene paginar.
     const listed = await Promise.all(
       clubs.map(async (club) => {
         const own = courts.filter((c) => c.clubId === club.id);
@@ -81,10 +99,7 @@ export class ClubDirectoryService {
         };
       }),
     );
-    return shuffle(
-      listed.filter((c): c is DirectoryClub => c !== null),
-      random,
-    );
+    return listed.filter((c): c is DirectoryClub => c !== null);
   }
 
   /** Primeros `max` horarios libres del día calendario, sin repetir la hora (gana la primera cancha en orden). */
