@@ -1,6 +1,8 @@
 import { AdminAudit } from '@/admin/admin-audit.entity';
 import { LoginFailure } from '@/auth/login-failure.entity';
 import { RevokedSession } from '@/auth/revoked-session.entity';
+import { ClubFeeAdjustment } from '@/billing/club-fee-adjustment.entity';
+import { ClubFeeHistory } from '@/billing/club-fee-history.entity';
 import { ClubPayment } from '@/billing/club-payment.entity';
 import { Booking } from '@/bookings/booking.entity';
 import { ClubImage } from '@/club-images/club-image.entity';
@@ -42,6 +44,8 @@ export const ENTITIES = [
   LoginFailure,
   VisitEvent,
   ClubPayment,
+  ClubFeeHistory,
+  ClubFeeAdjustment,
   Payment,
   Player,
   ClubImage,

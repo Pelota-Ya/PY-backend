@@ -1,9 +1,9 @@
-import { Body, Controller, Get, HttpCode, Ip, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Ip, Param, ParseUUIDPipe, Patch, Post, Put } from '@nestjs/common';
 import { CurrentUser } from '@/auth/decorators';
 import { AdminArea, PlatformRoles } from '@/auth/platform-role.guard';
 import { BillingService } from '@/billing/billing.service';
 import type { User } from '@/users/user.entity';
-import { PaymentDto, TrialDto, VoidPaymentDto } from './admin-billing.dto';
+import { AdjustChargeDto, PaymentDto, ResetChargeDto, TrialDto, VoidPaymentDto } from './admin-billing.dto';
 import { AdminRevenueService } from './admin-revenue.service';
 
 /** Cobro a los clubes: lo manejan superadmin y ventas. Soporte no ve plata. */
@@ -40,6 +40,30 @@ export class AdminBillingController {
     @Ip() ip: string,
   ) {
     await this.billing.setTrial(id, dto.trialEndsOn, dto.reason, { userId: user.id, ip });
+    return this.billing.detail(id);
+  }
+
+  /** Lo que se le cobra por un mes, cambiado a mano (un precio mal cargado, un acuerdo). */
+  @Put('clubs/:id/charge')
+  async adjustCharge(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: AdjustChargeDto,
+    @CurrentUser() user: User,
+    @Ip() ip: string,
+  ) {
+    await this.billing.adjustCharge(id, dto, { userId: user.id, ip });
+    return this.billing.detail(id);
+  }
+
+  @HttpCode(200)
+  @Post('clubs/:id/charge/reset')
+  async resetCharge(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ResetChargeDto,
+    @CurrentUser() user: User,
+    @Ip() ip: string,
+  ) {
+    await this.billing.resetCharge(id, dto, { userId: user.id, ip });
     return this.billing.detail(id);
   }
 
