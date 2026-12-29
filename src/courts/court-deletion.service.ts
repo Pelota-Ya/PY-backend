@@ -12,6 +12,7 @@ import {
 } from 'typeorm';
 import { type Actor, audit } from '@/admin/admin-audit.entity';
 import { addLocalDays, instantToLocalDate } from '@/availability/core/local-time';
+import { lockFee, recordFeeChange } from '@/billing/club-fees';
 import { ACTIVE_STATUSES, Booking } from '@/bookings/booking.entity';
 import { Club } from '@/clubs/club.entity';
 import { notFound } from '@/common/api-error';
@@ -112,7 +113,9 @@ export class CourtDeletionService {
            AND b.court_id = $1 AND b.club_id = $2 AND b.starts_at > $3`,
         [courtId, clubId, now, actor.userId],
       );
+      const fee = await lockFee(em, clubId);
       await em.delete(Court, { id: courtId, clubId });
+      await recordFeeChange(em, clubId, fee);
       await audit(em, actor, {
         action: 'court_deleted',
         clubId,

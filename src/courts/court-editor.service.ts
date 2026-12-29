@@ -1,6 +1,7 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { type EntityManager, In, IsNull, MoreThan, MoreThanOrEqual } from 'typeorm';
 import { instantToLocalDate } from '@/availability/core/local-time';
+import { currentFee, lockFee, recordFeeChange } from '@/billing/club-fees';
 import { ACTIVE_STATUSES, Booking } from '@/bookings/booking.entity';
 import { Club } from '@/clubs/club.entity';
 import { ApiError, notFound } from '@/common/api-error';
@@ -38,13 +39,19 @@ export class CourtEditorService {
     // Lock del club: dos altas simultáneas no quedan con el mismo orden.
     if (!(await em.findOne(Club, { where: { id: clubId }, lock: { mode: 'pessimistic_write' } })))
       throw notFound('No encontramos ese club.');
-    if (await em.existsBy(Court, { id, clubId })) return null;
+    const existing = await em.findOneBy(Court, { id });
+    if (existing?.clubId === clubId) return null;
+    if (existing) throw conflict('COURT_ID_TAKEN', 'No pudimos crear la cancha. Actualizá la página y probá de nuevo.');
+    const fee = await currentFee(em, clubId);
     const sortOrder = (await em.countBy(Court, { clubId })) + 1;
-    const court = await em.save(em.create(Court, { id, clubId, sortOrder, ...courtFields(dto) }));
+    const court = em.create(Court, { id, clubId, sortOrder, ...courtFields(dto) });
+    // `insert` y no `save`: con el id de una cancha de otro club, `save` la pisaría y se la pasaría a este.
+    await em.insert(Court, court);
     await em.insert(
       PriceRule,
       rules.map((r) => ({ ...r, courtId: court.id })),
     );
+    await recordFeeChange(em, clubId, fee);
     return court;
   }
 
@@ -102,6 +109,7 @@ export class CourtEditorService {
       }
     }
 
+    const fee = await lockFee(em, clubId);
     const before = { ...court, schedule: previous };
     await em.update(Court, { id: courtId }, { ...courtFields(dto), active });
     await em.delete(PriceRule, { courtId });
@@ -109,6 +117,7 @@ export class CourtEditorService {
       PriceRule,
       rules.map((r) => ({ ...r, courtId })),
     );
+    await recordFeeChange(em, clubId, fee);
     return { before };
   }
 }

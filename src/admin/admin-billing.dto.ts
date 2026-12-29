@@ -54,6 +54,27 @@ export class PaymentDto {
   note?: string;
 }
 
+export class ResetChargeDto {
+  /** El mes que se está viendo (null: club sin prueba ni pagos). Si ya no es el que se cobra, la API responde 409. */
+  @ValidateIf((_, v) => v !== null)
+  @Matches(DATE, DATE_MESSAGE)
+  @IsISO8601({ strict: true }, { message: 'Esa fecha no existe.' })
+  periodFrom!: string | null;
+
+  @Trim()
+  @IsString()
+  @MinLength(3, REASON)
+  @MaxLength(200, REASON_MAX)
+  reason!: string;
+}
+
+export class AdjustChargeDto extends ResetChargeDto {
+  @IsInt({ message: 'El monto va en pesos, sin decimales.' })
+  @Min(1, { message: 'El monto tiene que ser mayor a cero.' })
+  @Max(10_000_000, { message: 'El monto es demasiado alto. Revisalo.' })
+  amount!: number;
+}
+
 export class VoidPaymentDto {
   @Trim()
   @IsString()
