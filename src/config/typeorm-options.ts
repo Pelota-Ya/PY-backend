@@ -13,5 +13,7 @@ export function typeormOptions(databaseUrl: string): DataSourceOptions {
     namingStrategy: new SnakeNamingStrategy(),
     synchronize: false,
     migrationsRun: false,
+    // Una transacción por migración: con 'all' (el default) TypeORM rechaza las que usan `transaction = false`.
+    migrationsTransactionMode: 'each',
   };
 }
