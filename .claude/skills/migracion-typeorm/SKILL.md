@@ -14,6 +14,7 @@ argument-hint: [cambio de esquema]
    - Renombrar columna: agregar nueva → copiar datos → deploy que lee la nueva → borrar vieja en otra migración.
    - `NOT NULL` en columna existente: agregar nullable → backfill → `SET NOT NULL`.
 5. Índices en tablas grandes (`bookings`): `CREATE INDEX CONCURRENTLY` en migración con `transaction = false`.
+   **Versión del club** (`ClubVersions`): las tablas que se ven en la agenda o la campana tienen un trigger diferido que avisa al panel que algo cambió. Una tabla nueva de ese tipo necesita el suyo. Y si una migración actualiza filas de esas tablas y después les hace `ALTER TABLE`, antes va `SET CONSTRAINTS ALL IMMEDIATE`: sin eso falla con "pending trigger events", y solo cuando hay datos (en producción, no en CI).
 6. Constraints de dominio en SQL a mano (TypeORM no las genera):
 
 ```ts

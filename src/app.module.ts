@@ -24,6 +24,7 @@ import { BookingMoverService } from './bookings/booking-mover.service';
 import { PanelBookingsService } from './bookings/panel-bookings.service';
 import { PublicBookingsService } from './bookings/public-bookings.service';
 import { ClubImagesModule } from './club-images/club-images.module';
+import { ClubVersionService } from './clubs/club-version.service';
 import { ClubsService } from './clubs/clubs.service';
 import { TurnstileService } from './common/turnstile.service';
 import { ENTITIES } from './config/entities';
@@ -41,6 +42,7 @@ import { PanelController } from './panel/panel.controller';
 import { PanelAgendaController } from './panel/panel-agenda.controller';
 import { PanelBlocksController } from './panel/panel-blocks.controller';
 import { PanelStatsController } from './panel/panel-stats.controller';
+import { PanelVersionController } from './panel/panel-version.controller';
 import { ClubStatsService } from './stats/club-stats.service';
 import { PanelClubImagesController } from './panel/panel-club-images.controller';
 import { PanelCourtsController } from './panel/panel-courts.controller';
@@ -94,11 +96,13 @@ import { RecurringRequestsService } from './recurring-bookings/recurring-request
     PanelNotificationsController,
     PanelBillingController,
     PanelPaymentsController,
+    PanelVersionController,
   ],
   providers: [
     // Orden de guards globales: throttle → JwtAuthGuard (registrado en AuthModule).
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     ClubsService,
+    ClubVersionService,
     CourtEditorService,
     CourtDeletionService,
     AvailabilityService,
