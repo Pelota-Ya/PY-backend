@@ -2,8 +2,9 @@ import { Body, Controller, Get, HttpCode, Ip, Param, ParseUUIDPipe, Patch, Post,
 import { CurrentUser } from '@/auth/decorators';
 import { AdminArea, PlatformRoles } from '@/auth/platform-role.guard';
 import { BillingService } from '@/billing/billing.service';
+import { clubFee } from '@/billing/core/fee';
 import type { User } from '@/users/user.entity';
-import { AdjustChargeDto, PaymentDto, ResetChargeDto, TrialDto, VoidPaymentDto } from './admin-billing.dto';
+import { AdjustChargeDto, PaymentDto, QuoteDto, ResetChargeDto, TrialDto, VoidPaymentDto } from './admin-billing.dto';
 import { AdminRevenueService } from './admin-revenue.service';
 
 /** Cobro a los clubes: lo manejan superadmin y ventas. Soporte no ve plata. */
@@ -25,6 +26,17 @@ export class AdminBillingController {
   @Get('billing/revenue')
   revenueByClub() {
     return this.revenue.list();
+  }
+
+  /** Calculadora: cuánto pagaría un club que todavía no está cargado. No guarda nada. */
+  @HttpCode(200)
+  @Post('billing/quote')
+  quote(@Body() { groups }: QuoteDto) {
+    const courts = groups.flatMap(({ count, topPrice }) =>
+      Array.from({ length: count }, () => ({ name: '', sportCode: '', topPrice })),
+    );
+    const { monthly, semester, annual, activeCourts } = clubFee(courts);
+    return { monthly, semester, annual, activeCourts };
   }
 
   @Get('clubs/:id/billing')

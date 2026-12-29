@@ -1,7 +1,12 @@
+import { Transform, Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
   IsIn,
   IsInt,
   IsISO8601,
+  IsObject,
   IsOptional,
   IsString,
   Matches,
@@ -10,6 +15,7 @@ import {
   Min,
   MinLength,
   ValidateIf,
+  ValidateNested,
 } from 'class-validator';
 import type { PaymentMethod } from '@/billing/club-payment.entity';
 import { Trim, TrimToUndefined } from '@/common/transforms';
@@ -81,4 +87,33 @@ export class VoidPaymentDto {
   @MinLength(3, REASON)
   @MaxLength(200, REASON_MAX)
   reason!: string;
+}
+
+const MAX_GROUPS = 20;
+
+/** Canchas con el mismo precio. */
+export class QuoteGroupDto {
+  @IsInt({ message: 'La cantidad de canchas va en números enteros.' })
+  @Min(1, { message: 'Agregá al menos una cancha.' })
+  @Max(30, { message: 'Hasta 30 canchas por deporte.' })
+  count!: number;
+
+  /** El turno más caro de esas canchas. */
+  @IsInt({ message: 'El precio va en pesos, sin decimales.' })
+  @Min(1, { message: 'El precio tiene que ser mayor a cero.' })
+  @Max(10_000_000, { message: 'El precio es demasiado alto. Revisalo.' })
+  topPrice!: number;
+}
+
+export class QuoteDto {
+  @IsArray({ message: 'Agregá al menos una cancha.' })
+  @ArrayMinSize(1, { message: 'Agregá al menos una cancha.' })
+  @ArrayMaxSize(MAX_GROUPS, { message: 'Son demasiados grupos de canchas.' })
+  // Una lista adentro de otra pasa ValidateNested y daría una cuota de $ 0.
+  @IsObject({ each: true, message: 'Agregá al menos una cancha.' })
+  @ValidateNested({ each: true })
+  @Type(() => QuoteGroupDto)
+  // ArrayMaxSize no frena a ValidateNested: sin el corte, una lista enorme traba la API validándola.
+  @Transform(({ value }: { value: unknown }) => (Array.isArray(value) ? value.slice(0, MAX_GROUPS + 1) : value))
+  groups!: QuoteGroupDto[];
 }
