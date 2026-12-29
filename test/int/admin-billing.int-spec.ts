@@ -102,6 +102,44 @@ describe('Admin: cobro a los clubes', () => {
     expect(old.body).toMatchObject({ code: 'PAID_ON_TOO_OLD' });
   });
 
+  it('calcula la cuota de un club que no está cargado, con la misma fórmula', async () => {
+    const path = '/admin/billing/quote';
+    const quote = await as('sales').post(path, {
+      groups: [
+        { count: 1, topPrice: 24000 },
+        { count: 2, topPrice: 40000 },
+      ],
+    });
+    expect(quote.status).toBe(200);
+    // 40.000 + 60% de 40.000 + 40% de 24.000 = 73.600 → 73.000.
+    expect(quote.body).toEqual({ monthly: 73000, semester: 394000, annual: 730000, activeCourts: 3 });
+
+    const ok = { count: 1, topPrice: 24000 };
+    expect((await as('support').post(path, { groups: [ok] })).status).toBe(403);
+    expect(
+      (
+        await http()
+          .post(path)
+          .send({ groups: [ok] })
+      ).status,
+    ).toBe(401);
+    for (const groups of [
+      undefined,
+      [],
+      [null],
+      [[]],
+      [[ok]],
+      [{ ...ok, count: 0 }],
+      [{ ...ok, count: 31 }],
+      [{ ...ok, count: 1.5 }],
+      [{ ...ok, topPrice: 0 }],
+      [{ ...ok, topPrice: 10_000_001 }],
+      Array(21).fill(ok),
+    ]) {
+      expect((await as('sales').post(path, { groups })).status).toBe(400);
+    }
+  });
+
   it('no se anula un pago de otro club por la ruta de este', async () => {
     const other = await ds
       .getRepository(Club)
