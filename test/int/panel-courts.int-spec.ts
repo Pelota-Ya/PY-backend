@@ -146,6 +146,16 @@ describe('Panel: canchas y precios', () => {
     expect((await as('owner').put(`${courts()}/${otherCourt.id}`, body())).status).toBe(404);
   });
 
+  it('crear una cancha con el id de la de otro club no se la saca', async () => {
+    const created = { id: otherCourt.id, ...body() };
+    delete (created as { active?: boolean }).active;
+    const r = await as('owner').post(courts(), created);
+    expect(r.status).toBe(409);
+    expect(r.body.code).toBe('COURT_ID_TAKEN');
+    const kept = await ds.getRepository(Court).findOneByOrFail({ id: otherCourt.id });
+    expect(kept).toMatchObject({ clubId: otherCourt.clubId, name: otherCourt.name });
+  });
+
   it('rechaza horarios que se pisan', async () => {
     const r = await as('owner').put(`${courts()}/${courtId}`, {
       ...body(),

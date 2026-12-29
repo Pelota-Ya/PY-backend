@@ -8,7 +8,11 @@ import { env } from '@/config/env';
 import { ApiError, notFound } from '@/common/api-error';
 import { previousMonth } from '@/stats/core/months';
 import { addLocalMonths, billingStatus, nextPeriod, type BillingStatus } from './core/billing';
-import { clubFee, type ClubFee, type FeeCourt } from './core/fee';
+import { clubFee, type ClubFee } from './core/fee';
+import { ClubFeeAdjustment } from './club-fee-adjustment.entity';
+import { ClubFeeHistory } from './club-fee-history.entity';
+import { type Charge, chargeOf } from './club-charge';
+import { currentFee, currentFees } from './club-fees';
 import { ClubPayment, type PaymentMethod } from './club-payment.entity';
 
 export interface NewPayment {
@@ -33,14 +37,18 @@ export class BillingService {
 
   /** Todos los clubes con su estado, su cuota y lo que ya pagaron, los que vencen antes primero. */
   async overview(now = new Date()) {
-    const [fees, clubs, payments] = await Promise.all([
+    const [fees, clubs, payments, history, adjustments] = await Promise.all([
       this.fees(),
       this.ds.manager.find(Club, { order: { name: 'ASC' } }),
-      this.ds.manager.find(ClubPayment, { where: { voidedAt: IsNull() } }),
+      this.ds.manager.find(ClubPayment),
+      this.ds.manager.find(ClubFeeHistory),
+      this.ds.manager.find(ClubFeeAdjustment),
     ]);
     return clubs
       .map((c) => {
-        const own = payments.filter((p) => p.clubId === c.id);
+        const all = payments.filter((p) => p.clubId === c.id);
+        const own = all.filter((p) => !p.voidedAt);
+        const fee = fees.get(c.id) ?? clubFee([]);
         const t = today(c, now);
         return {
           id: c.id,
@@ -49,30 +57,35 @@ export class BillingService {
           lifecycle: c.lifecycle,
           trialEndsOn: c.trialEndsOn,
           ...billingStatus(c.trialEndsOn, own, t),
-          fee: fees.get(c.id) ?? clubFee([]),
+          fee,
+          charge: chargeOf(
+            c,
+            fee,
+            all,
+            history.filter((h) => h.clubId === c.id),
+            adjustments.filter((a) => a.clubId === c.id),
+            t,
+            now,
+          ),
           paid: paidSummary(own, t),
         };
       })
       .sort((a, b) => (a.dueOn ?? '9999').localeCompare(b.dueOn ?? '9999'));
   }
 
-  /** La cuota de cada club con los precios que tiene cargados hoy. Un club sin canchas activas no está en el mapa. */
-  async fees(): Promise<Map<string, ClubFee>> {
-    const rows: (FeeCourt & { clubId: string })[] = await this.ds.query(
-      `SELECT c.club_id AS "clubId", c.name, c.sport_code AS "sportCode", max(r.price)::int AS "topPrice"
-       FROM courts c LEFT JOIN price_rules r ON r.court_id = c.id
-       WHERE c.active
-       GROUP BY c.id
-       ORDER BY c.sort_order, c.name, c.id`,
-    );
-    const byClub = new Map<string, FeeCourt[]>();
-    for (const { clubId, ...court } of rows) byClub.set(clubId, [...(byClub.get(clubId) ?? []), court]);
-    return new Map([...byClub].map(([clubId, courts]) => [clubId, clubFee(courts)]));
+  /** La cuota de cada club con los precios de hoy. */
+  fees(): Promise<Map<string, ClubFee>> {
+    return currentFees(this.ds.manager);
   }
 
-  /** Estado y todos los pagos de un club, para la ficha del admin. */
+  /** Estado, cuota, monto a cobrar y todos los pagos de un club, para la ficha del admin. */
   async detail(clubId: string, now = new Date()) {
-    return { ...(await this.status(clubId, now)), payments: await this.payments(clubId) };
+    const club = await this.club(this.ds.manager, clubId);
+    return {
+      ...(await this.status(clubId, now)),
+      ...(await this.chargeFor(this.ds.manager, club, now)),
+      payments: await this.payments(clubId),
+    };
   }
 
   /** "Mi plan" del panel: lo que ve el dueño. Sin notas internas ni pagos anulados. */
@@ -125,8 +138,47 @@ export class BillingService {
         );
       }
       await em.update(Club, { id: clubId }, { trialEndsOn });
-      const detail = { before: club.trialEndsOn, after: trialEndsOn };
+      // El ajuste de un club sin fecha de cobro se termina al darle una: si no, volvería solo al sacarle la prueba.
+      const undated = trialEndsOn && (await em.findOneBy(ClubFeeAdjustment, sameMonth(clubId, null)));
+      if (undated) await em.delete(ClubFeeAdjustment, { id: undated.id });
+      const detail = {
+        before: club.trialEndsOn,
+        after: trialEndsOn,
+        ...(undated && { removedAdjustment: undated.amount }),
+      };
       await audit(em, actor, { action: 'trial_set', clubId, reason, detail });
+    });
+  }
+
+  /** Cambia a mano lo que se le cobra al club por un mes. Los siguientes vuelven al cálculo automático. */
+  async adjustCharge(
+    clubId: string,
+    { periodFrom, amount, reason }: { periodFrom: string | null; amount: number; reason: string },
+    actor: Actor,
+    now = new Date(),
+  ): Promise<void> {
+    await this.ds.transaction(async (em) => {
+      const charge = await this.lockedCharge(em, clubId, periodFrom, now);
+      await em.delete(ClubFeeAdjustment, sameMonth(clubId, periodFrom));
+      await em.insert(ClubFeeAdjustment, { clubId, periodFrom, amount, reason, createdByUserId: actor.userId });
+      const detail = { periodFrom, before: charge.amount, after: amount, calculated: charge.calculated };
+      await audit(em, actor, { action: 'fee_adjusted', clubId, reason, detail });
+    });
+  }
+
+  /** Saca el ajuste: se vuelve a cobrar lo calculado. */
+  async resetCharge(
+    clubId: string,
+    { periodFrom, reason }: { periodFrom: string | null; reason: string },
+    actor: Actor,
+    now = new Date(),
+  ): Promise<void> {
+    await this.ds.transaction(async (em) => {
+      const charge = await this.lockedCharge(em, clubId, periodFrom, now);
+      if (!charge.adjustment) throw bad('CHARGE_NOT_ADJUSTED', 'Ese mes ya se cobra con el monto calculado.');
+      await em.delete(ClubFeeAdjustment, sameMonth(clubId, periodFrom));
+      const detail = { periodFrom, before: charge.amount, after: charge.calculated };
+      await audit(em, actor, { action: 'fee_adjustment_removed', clubId, reason, detail });
     });
   }
 
@@ -145,6 +197,11 @@ export class BillingService {
         dto.paidOn,
         all.filter((p) => p.voidedAt),
       );
+      // El primer pago le pone fecha al ajuste que no tenía: si se anula, se sigue cobrando ese monto.
+      if (!club.trialEndsOn && !all.length) {
+        await em.delete(ClubFeeAdjustment, sameMonth(clubId, period.periodFrom));
+        await em.update(ClubFeeAdjustment, sameMonth(clubId, null), { periodFrom: period.periodFrom });
+      }
       const payment = await em.save(
         em.create(ClubPayment, { clubId, ...dto, note: dto.note ?? null, ...period, createdByUserId: actor.userId }),
       );
@@ -169,6 +226,29 @@ export class BillingService {
     });
   }
 
+  /** El monto a cobrar con el club lockeado. Falla si el mes que veía quien edita ya no es el que se cobra. */
+  private async lockedCharge(em: EntityManager, clubId: string, periodFrom: string | null, now: Date) {
+    const club = await this.club(em, clubId, true);
+    const { charge } = await this.chargeFor(em, club, now);
+    if (charge.periodFrom !== periodFrom) {
+      throw new ApiError(
+        HttpStatus.CONFLICT,
+        'CHARGE_PERIOD_CHANGED',
+        'El mes a cobrar cambió mientras lo editabas. Revisá el mes y el monto antes de confirmar.',
+      );
+    }
+    return charge;
+  }
+
+  private async chargeFor(em: EntityManager, club: Club, now: Date): Promise<{ fee: ClubFee; charge: Charge }> {
+    const where = { clubId: club.id };
+    const fee = await currentFee(em, club.id);
+    const payments = await em.find(ClubPayment, { where });
+    const history = await em.find(ClubFeeHistory, { where });
+    const adjustments = await em.find(ClubFeeAdjustment, { where });
+    return { fee, charge: chargeOf(club, fee, payments, history, adjustments, today(club, now), now) };
+  }
+
   private async club(em: EntityManager, id: string, lock = false): Promise<Club> {
     const club = await em.findOne(Club, {
       where: { id },
@@ -180,6 +260,8 @@ export class BillingService {
 }
 
 const today = (club: Club, now: Date) => instantToLocalDate(now, club.timezone);
+
+const sameMonth = (clubId: string, periodFrom: string | null) => ({ clubId, periodFrom: periodFrom ?? IsNull() });
 
 /** Lo que nos pagó un club, por la fecha en que pagó (no por el mes que cubre). */
 function paidSummary(payments: ClubPayment[], today: string) {

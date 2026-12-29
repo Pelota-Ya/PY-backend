@@ -27,7 +27,9 @@ export type AuditAction =
   // Cobro a los clubes (billing).
   | 'trial_set'
   | 'payment_registered'
-  | 'payment_voided';
+  | 'payment_voided'
+  | 'fee_adjusted'
+  | 'fee_adjustment_removed';
 
 /** Registro de lo que hace el equipo desde el admin y de los cambios de acceso a un club. Solo se agrega: nunca se edita ni se borra. */
 @Entity('admin_audit_log')
