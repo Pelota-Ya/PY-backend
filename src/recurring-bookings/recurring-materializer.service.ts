@@ -13,6 +13,9 @@ import { RecurringConflict } from './recurring-conflict.entity';
 
 export const MATERIALIZE_DAYS = 28;
 
+/** Corre una vez por día: con más horas que estas sin una pasada completa, se salteó una noche. */
+const MAX_HOURS_WITHOUT_RUN = 26;
+
 /** La regla se dio de baja o se editó mientras se agendaba: se deja de agendar (la edición agenda las suyas). */
 class RuleChanged extends Error {}
 
@@ -44,6 +47,8 @@ export interface MaterializeResult {
 @Injectable()
 export class RecurringMaterializerService {
   private readonly logger = new Logger(RecurringMaterializerService.name);
+  /** Última pasada de todos los clubes. En memoria alcanza: al arrancar la API siempre se corre una. */
+  private lastRun: { at: Date; ok: boolean } | null = null;
 
   constructor(
     @InjectDataSource() private readonly ds: DataSource,
@@ -52,15 +57,31 @@ export class RecurringMaterializerService {
   ) {}
 
   @Cron('0 4 * * *', { timeZone: 'America/Argentina/Buenos_Aires' })
-  async nightly() {
+  nightly() {
+    return this.runAll();
+  }
+
+  /**
+   * Pasada de todos los clubes, sin tirar errores. La llaman el cron y `main.ts` al arrancar: si la API estaba caída
+   * o dormida a las 4:00, los turnos fijos que faltaban se crean apenas vuelve.
+   */
+  async runAll(now = new Date()) {
     try {
-      const r = await this.materialize();
+      const r = await this.materialize(now);
+      this.lastRun = { at: now, ok: r.failedRules.length === 0 };
       this.logger.log(
         `Turnos fijos: ${r.created} creados, ${r.alreadyExisted} ya estaban, ${r.blocked} tapados por un bloqueo, ${r.conflicts.length} conflictos, ${r.failedRules.length} reglas con error`,
       );
     } catch (e) {
+      this.lastRun = { at: now, ok: false };
       this.logger.error(`Falló la materialización de turnos fijos: ${e instanceof Error ? e.stack : String(e)}`);
     }
+  }
+
+  /** false si la última pasada falló (entera o en alguna regla) o si es de hace demasiado: lo mira `/health/jobs`. */
+  isUpToDate(now = new Date()): boolean {
+    if (!this.lastRun) return false;
+    return this.lastRun.ok && now.getTime() - this.lastRun.at.getTime() <= MAX_HOURS_WITHOUT_RUN * 3600_000;
   }
 
   async materialize(now = new Date(), opts: { clubId?: string } = {}): Promise<MaterializeResult> {
