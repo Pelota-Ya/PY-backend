@@ -14,6 +14,11 @@ Lo mantiene la skill `/contrato-api`. Los tipos de `pelota-ya-frontend/lib/types
 - CSRF: todo POST/PATCH/DELETE que venga de un navegador tiene que traer un `Origin` incluido en `CORS_ORIGINS`. Si no, la API responde 403 `BAD_ORIGIN`.
 - **Día calendario y jornada.** En las rutas públicas un turno pertenece al día en que **empieza**: un 00:30 del sábado aparece el sábado. En la agenda del panel el día es la **jornada**: el viernes incluye la madrugada de la franja nocturna del viernes.
 
+## Estado de la API (para el hosting y los monitores)
+
+- `GET /health` → 200 `{ status: 'ok' }` si la API llega a la base. Es el que mira el hosting.
+- `GET /health/jobs` → 200 `{ status: 'ok' }`, o 503 `JOBS_STALE` si la última pasada de los turnos fijos falló (entera o en alguna regla) o hace más de 26 horas que no corre. Es solo para un monitor que nos avise: no usarlo como health check del hosting. Los primeros segundos después de arrancar también da 503, hasta que termina la primera pasada.
+
 ## Público (jugador, sin cuenta)
 
 | Método | Ruta                                                             | Respuesta / notas                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |

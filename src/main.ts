@@ -10,6 +10,7 @@ import { ApiExceptionFilter } from './common/api-exception.filter';
 import { originCheck } from './common/origin-check';
 import { webProxyIp } from './common/web-proxy';
 import { env } from './config/env';
+import { RecurringMaterializerService } from './recurring-bookings/recurring-materializer.service';
 
 async function bootstrap() {
   const config = env(); // falla al arrancar si falta una variable
@@ -28,6 +29,9 @@ async function bootstrap() {
   app.useGlobalFilters(new ApiExceptionFilter());
   app.enableShutdownHooks();
   await app.listen(config.PORT);
+  // Después de escuchar y sin esperarla: no demora el arranque. Acá y no en un hook de Nest, para que no corra en los
+  // tests ni en los scripts, que también levantan AppModule.
+  void app.get(RecurringMaterializerService).runAll();
 }
 
 void bootstrap();
